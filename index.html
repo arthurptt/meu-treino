@@ -67,6 +67,7 @@ button{cursor:pointer;border:0;background:none}
 .btn.ghost{background:var(--bg3);color:var(--fg);font-weight:600}
 .btn.half{flex:1 1 130px;width:auto}
 .field{text-align:left}
+.datef{-webkit-appearance:none;appearance:none;max-width:100%;display:block}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute);flex:1 1 110px;min-width:0}
 textarea.field{height:120px;padding:10px;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -199,6 +200,7 @@ const blank=()=>({sessions:[],swaps:{},body:[],drafts:{},pick:null});
 function load(){try{const r=localStorage.getItem(KEY);if(r)return Object.assign(blank(),JSON.parse(r))}catch(e){}return mem||blank()}
 function save(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 let S=load();
+let when='hoje',whenOther='';
 let tab='hoje',pickDay=null,mode=null,openSwap=null,confirmId=null,sheet=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -213,6 +215,21 @@ function draft(){
   return dr;
 }
 function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
+
+const shiftDay=(s,n)=>{const d=parseDay(s);d.setDate(d.getDate()+n);return isoDay(d)};
+function logDate(){
+  const now=today();
+  if(when==='ontem')return shiftDay(now,-1);
+  if(when==='outro'&&/^\d{4}-\d{2}-\d{2}$/.test(whenOther)&&whenOther<=now)return whenOther;
+  return now;
+}
+const brDate=s=>s.split('-').reverse().slice(0,2).join('/');
+function whenPicker(){
+  const now=today();
+  return `<div class="stack" style="gap:6px"><span class="small mute">Quando foi?</span>
+    <div class="chips" role="group" aria-label="Quando foi">${[['hoje','Hoje'],['ontem','Ontem'],['outro','Outro dia']].map(([k,l])=>`<button type="button" class="chip" data-when="${k}" aria-pressed="${k===when}">${l}</button>`).join('')}</div>
+    ${when==='outro'?`<input class="field datef" id="when-date" type="date" aria-label="Data" value="${whenOther||shiftDay(now,-2)}" max="${now}">`:''}</div>`;
+}
 
 /* ---------- HOJE ---------- */
 function statusBanner(days,count){
@@ -284,13 +301,13 @@ function viewHoje(){
     ${p.finisher&&md==='full'?`<article class="ex"><div class="exhead"><div class="exname">Final dinâmico</div><div class="scheme">Opcional</div></div>
       <p class="small mute">3 voltas sem pressa de recorde: 250 m de remo, 40 m de farmer's carry, 10 afundos por perna. Descansa 60s entre voltas.</p>
       <button class="chip" id="fin" aria-pressed="${!!dr.fin}">${dr.fin?'Feito':'Marcar como feito'}</button></article>`:''}
-    <button class="btn" id="finish">Concluir ${p.title}</button>
+    ${whenPicker()}
+    <button class="btn" id="finish">Concluir ${p.title}${when==='hoje'?'':' em '+brDate(logDate())}</button>
   </section>
   <section class="stack">
     <h2>Hoje foi outra coisa?</h2>
     <div class="row"><button class="btn ghost half" data-sheet="run">Registrar corrida</button><button class="btn ghost half" data-sheet="padel">Registrar padel</button></div>
-    ${sheet?`<form class="panel stack" id="extra"><div class="row">
-      <label class="f">Data<input class="field" id="x-date" type="date" value="${now}" max="${now}"></label>
+    ${sheet?`<form class="panel stack" id="extra">${whenPicker()}<div class="row">
       <label class="f">Minutos<input class="field" id="x-min" inputmode="numeric" placeholder="${sheet==='run'?'30':'90'}"></label>
       ${sheet==='run'?'<label class="f">Km (opcional)<input class="field" id="x-km" inputmode="decimal"></label>':''}
     </div><button class="btn" type="submit">Salvar ${sheet==='run'?'corrida':'padel'}</button></form>`:''}
@@ -442,16 +459,17 @@ function finish(){
     if(done.length){sets[nameOf(ex)]=done;n+=done.length}
   });
   if(!n){toast('Marca pelo menos uma série.');return}
-  S.sessions.push({id:Date.now().toString(36),date:today(),day:d,mode:dr.mode,sets,fin:!!dr.fin});
-  delete S.drafts[d];pickDay=null;mode=null;
-  render();toast(`${PLAN[d].title} salvo. Próximo: ${nextDay(S.sessions)}.`);
+  const dt=logDate();
+  S.sessions.push({id:Date.now().toString(36),date:dt,day:d,mode:dr.mode,sets,fin:!!dr.fin});
+  delete S.drafts[d];pickDay=null;mode=null;when='hoje';whenOther='';
+  render();toast(`${PLAN[d].title} salvo em ${brDate(dt)}. Próximo: ${nextDay(S.sessions)}.`);
 }
 document.addEventListener('input',e=>{
   const t=e.target;if(!t.dataset||!t.dataset.ex)return;
   const dr=draft(),a=dr.sets[t.dataset.ex]||(dr.sets[t.dataset.ex]=[]),i=+t.dataset.i;
   a[i]=a[i]||{};a[i][t.dataset.k]=t.value;save();
 });
-document.addEventListener('change',e=>{if(e.target.id==='pick'){S.pick=e.target.value;render(true)}});
+document.addEventListener('change',e=>{if(e.target.id==='pick'){S.pick=e.target.value;render(true)}if(e.target.id==='when-date'){whenOther=e.target.value;render(true)}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const D=b.dataset;
   if(b.id==='r-add'){restEnd+=30000;drawRest();return}
@@ -471,6 +489,7 @@ document.addEventListener('click',e=>{
   if(b.id==='fin'){const dr=draft();dr.fin=!dr.fin;render(true);return}
   if(b.id==='finish'){finish();return}
   if(D.sheet){sheet=sheet===D.sheet?null:D.sheet;render(true);return}
+  if(D.when){when=D.when;if(when==='outro'&&!whenOther)whenOther=shiftDay(today(),-2);render(true);return}
   if(D.del){
     if(confirmId===D.del){S.sessions=S.sessions.filter(s=>s.id!==D.del);confirmId=null}else confirmId=D.del;
     render(true);return;
@@ -488,8 +507,9 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   const num=id=>{const el=document.getElementById(id);return el?parseFloat(el.value.replace(',','.'))||0:0};
   if(e.target.id==='extra'){
-    S.sessions.push({id:Date.now().toString(36),date:$('#x-date').value||today(),day:sheet,min:num('x-min'),km:num('x-km')});
-    const w=sheet==='run'?'Corrida':'Padel';sheet=null;render(true);toast(w+' salvo.');
+    const dt=logDate();
+    S.sessions.push({id:Date.now().toString(36),date:dt,day:sheet,min:num('x-min'),km:num('x-km')});
+    const w=sheet==='run'?'Corrida':'Padel';sheet=null;when='hoje';whenOther='';render(true);toast(`${w} ${w==='Corrida'?'salva':'salvo'} em ${brDate(dt)}.`);
   }
   if(e.target.id==='bodyform'){
     const kg=num('b-kg'),arm=num('b-arm');if(!kg&&!arm){toast('Preenche peso ou braço.');return}
