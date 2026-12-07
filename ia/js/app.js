@@ -97,8 +97,37 @@
     const t = $('#toast'); t.innerHTML = msg; t.classList.add('on');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 4200);
   }
-  function openSheet(html) { $('#sheetBody').innerHTML = '<div class="grab"></div>' + html; $('#sheet').classList.add('open'); $('#sheetBody').scrollTop = 0; }
-  function closeSheet() { $('#sheet').classList.remove('open'); }
+  function openSheet(html) {
+    const b = $('#sheetBody');
+    b.innerHTML = '<div class="sh-top"><div class="grab"></div><button class="sh-x" aria-label="Fechar" onclick="App.closeSheet()">×</button></div>' + html;
+    b.style.transform = ''; $('#sheet').classList.add('open'); document.body.classList.add('lock'); b.scrollTop = 0;
+  }
+  function closeSheet() { $('#sheet').classList.remove('open'); document.body.classList.remove('lock'); }
+  (function dragToClose() {
+    const b = document.getElementById('sheetBody');
+    let y0 = null, x0 = 0, dy = 0, on = false;
+    b.addEventListener('touchstart', e => {
+      const fromTop = e.target.closest('.sh-top');
+      if (!fromTop && (b.scrollTop > 0 || e.target.closest('input,textarea,select,.chips,.range'))) { y0 = null; return; }
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; on = false;
+    }, { passive: true });
+    b.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      const dx = Math.abs(e.touches[0].clientX - x0);
+      if (!on && (dy < 6 || dx > dy)) { if (dy < 0 || dx > dy) y0 = null; return; }
+      on = true; b.style.transition = 'none'; b.style.transform = `translateY(${dy}px)`;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    b.addEventListener('touchend', () => {
+      if (y0 === null || !on) { y0 = null; return; }
+      b.style.transition = 'transform .2s';
+      if (dy > 90) { b.style.transform = 'translateY(110%)'; setTimeout(() => { closeSheet(); b.style.transform = ''; b.style.transition = ''; }, 200); }
+      else b.style.transform = '';
+      y0 = null; on = false;
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  })();
   let askYes = null;
   function ask(msg, fn, yes, danger) {
     askYes = fn;
@@ -119,8 +148,7 @@
     save();
     const after = E.projectWeek(S, t, ci, new Date());
     const diff = E.diffProjection(before, after);
-    const d = diff.length ? '<br><span class="mu sm">Semana recalculada: ' + diff.map(x => `${WD[E.weekday(x.date)]} ${x.from} → <b>${x.to}</b>`).join(' · ') + '</span>'
-      : '<br><span class="mu sm">Semana recalculada — plano mantido.</span>';
+    const d = diff.length ? '<br><span class="mu sm">' + diff.map(x => `${WD[E.weekday(x.date)]}: <b>${x.to}</b>`).join(' · ') + '</span>' : '';
     toast((msg || 'Salvo.') + d, 5500);
     render();
   }
@@ -130,7 +158,7 @@
   function renderTabs() {
     $('#tabs').innerHTML = TABS.map(([id, l, i]) => `<button class="${S.ui.tab === id ? 'on' : ''}" onclick="App.tab('${id}')">${IC[i]}<span>${l}</span></button>`).join('');
     $('#fab').innerHTML = IC.plus;
-    $('#fab').classList.toggle('hide', S.ui.tab === 'inicio' || S.ui.tab === 'perfil');
+    $('#fab').classList.add('hide');
   }
   function render() {
     applyTheme();
@@ -146,16 +174,16 @@
     const { t, ci, rec, proj } = ctx();
     const h = new Date().getHours();
     const greet = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-    let html = `<div class="top"><div class="mu sm">${cap(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</div><h1>${greet}${S.profile.name ? ', ' + esc(S.profile.name) : ''}</h1></div>`;
+    let html = `<div class="top row between"><div><div class="mu sm">${cap(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</div><h1>${greet}${S.profile.name ? ', ' + esc(S.profile.name) : ''}</h1></div><button class="iconbtn" aria-label="Registrar atividade" onclick="App.quickAdd()">${IC.plus}</button></div>`;
     if (S.session) html += `<div class="card row between k-gym"><div><div class="b">Sessão em andamento</div><div class="mu sm">Treino ${esc(S.session.split || '')} · ${S.session.exercises.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0)} séries feitas</div></div><button class="btn pri sm" onclick="App.openSession()">Continuar</button></div>`;
-    if (!ci) html += `<div class="card row between"><div><div class="b">Check-in de hoje</div><div class="mu sm">7 perguntas rápidas para ajustar a recomendação.</div></div><button class="btn pri sm" onclick="App.checkin()">Fazer</button></div>`;
+    if (!ci) html += `<div class="card tight row between"><div class="b">Check-in de hoje</div><button class="btn pri sm" onclick="App.checkin()">Fazer</button></div>`;
     html += heroCard(rec, ci);
     // recuperação
-    html += `<div class="sec-t"><h2>Recuperação muscular</h2><span class="mu xs">agora</span></div><div class="card"><div class="rec-grid">` +
+    html += `<div class="sec-t"><h2>Recuperação</h2></div><div class="card"><div class="rec-grid">` +
       MORDER.map(m => { const r = rec.recovery[m]; return `<div class="rec-i" onclick="App.muscleInfo('${m}')"><div class="row between"><span>${L.MUSCLES[m].short}</span><span class="st-${r.status} b">${r.pct}%</span></div><div class="bar"><i class="bg-${r.status}" style="width:${r.pct}%"></i></div></div>`; }).join('') +
-      `</div><div class="legend"><span><i class="dot bg-ok" style="--k:var(--ok)"></i>≥80% pronto</span><span><i class="dot" style="--k:var(--warn)"></i>60–79% parcial</span><span><i class="dot" style="--k:var(--bad)"></i>&lt;60% fadigado</span></div></div>`;
+`</div></div>`;
     // próximas
-    html += `<div class="sec-t"><h2>Próximos dias</h2><button class="mu sm" onclick="App.tab('calendario')">Calendário ›</button></div><div class="card list">`;
+    html += `<div class="sec-t"><h2>Próximos dias</h2></div><div class="card list">`;
     const next = proj.filter(p => p.date > t);
     let upcoming = next;
     if (upcoming.length < 4) {
@@ -167,50 +195,48 @@
       const k = p.rec ? KIND[p.rec.kind] : KIND.descanso;
       const sum = E.summarizeDay(p);
       const extra = pl.map(x => `${TYPE[x.type].l}${x.time ? ' ' + x.time : ''}`).join(' · ');
-      return `<div class="it" onclick="App.dayDetail('${p.date}')">${icoBox(k.i, k.k)}<div class="grow"><div class="b">${WD[E.weekday(p.date)]} ${dm(p.date)} · ${sum}</div><div class="mu sm">${extra || (p.rec ? esc(p.rec.objective || '') : '')}</div></div><span class="mu">${IC.right}</span></div>`;
+      return `<div class="it" onclick="App.dayDetail('${p.date}')">${icoBox(k.i, k.k)}<div class="grow"><div class="b">${sum}</div><div class="mu sm">${WD[E.weekday(p.date)]} ${dm(p.date)}${extra ? ' · ' + extra : ''}</div></div></div>`;
     }).join('') + '</div>';
     // créditos e cotovelo
     const cr = E.hyroxCredits(S, t);
     const el = rec.elbow;
     const elC = { ok: 'ok', 'atenção': 'parcial', alto: 'fadigado', severo: 'fadigado', 'sem dados': 'ok' }[el.level];
-    html += `<div class="grid2"><div class="card tight row" onclick="App.tab('calendario')"><div class="ring" style="--p:${Math.max(0, cr.remaining) / cr.total * 100}"><span>${Math.max(0, cr.remaining)}</span></div><div><div class="b">HYROX</div><div class="mu xs">créditos restantes de ${cr.total} · ${cr.planned} agendada(s)</div></div></div>` +
-      `<div class="card tight row" onclick="App.elbowSheet()"><div class="ico k-${el.level === 'ok' || el.level === 'sem dados' ? 'padel' : 'bad'}">${IC.elbow}</div><div><div class="b">Cotovelo</div><div class="xs st-${elC}">${el.current === null ? 'sem registro recente' : el.current + '/10 · ' + el.level}${el.worsening ? ' · piorando' : ''}</div></div></div></div>`;
+    html += `<div class="grid2"><div class="card tight row" onclick="App.tab('calendario')"><div class="ring" style="--p:${Math.max(0, cr.remaining) / cr.total * 100}"><span>${Math.max(0, cr.remaining)}</span></div><div><div class="b">HYROX</div><div class="mu xs">de ${cr.total} créditos</div></div></div>` +
+      `<div class="card tight row" onclick="App.elbowSheet()"><div class="ico k-${el.level === 'ok' || el.level === 'sem dados' ? 'padel' : 'bad'}">${IC.elbow}</div><div><div class="b">Cotovelo</div><div class="xs st-${elC}">${el.current === null ? '—' : el.current + '/10'}${el.worsening ? ' · piorando' : ''}</div></div></div></div>`;
     const wk = E.weekCounts(S, t);
-    html += `<div class="card tight row between"><div class="mu sm">Semana: musculação <b class="b" style="color:var(--tx)">${wk.gym}/${S.profile.gymPerWeek}</b> · HYROX <b style="color:var(--tx)">${wk.hyrox}/${S.profile.hyroxPerWeek}</b> · padel <b style="color:var(--tx)">${wk.padel}</b></div></div>`;
+    html += `<div class="kpis" style="grid-template-columns:1fr 1fr 1fr"><div class="kpi"><div class="v">${wk.gym}/${S.profile.gymPerWeek}</div><div class="l">Musculação</div></div><div class="kpi"><div class="v">${wk.hyrox}/${S.profile.hyroxPerWeek}</div><div class="l">HYROX</div></div><div class="kpi"><div class="v">${wk.padel}</div><div class="l">Padel</div></div></div>`;
     return html;
   }
 
   function heroCard(rec, ci) {
     const k = KIND[rec.kind] || KIND.descanso;
     let actions = '';
-    if (rec.kind === 'completo' || rec.kind === 'reduzido') actions = `<button class="btn pri" onclick="App.startSession('${rec.split}','${rec.kind}')">${IC.dumbbell} Iniciar treino</button><button class="btn" onclick="App.previewWorkout()">Ver exercícios</button>`;
-    else if (rec.kind === 'hyrox') actions = `<button class="btn k" onclick="App.logForm('hyrox',{planId:'${rec.planId}'})">Registrar aula</button>`;
-    else if (rec.kind === 'padel') actions = `<button class="btn k" onclick="App.logForm('padel',{planId:'${rec.planId}'})">Registrar partida</button>`;
-    else if (rec.kind === 'leve' || rec.kind === 'recuperacao') actions = `<button class="btn k" onclick="App.recoverySheet()">Ver sessão leve</button>`;
+    if (rec.kind === 'completo' || rec.kind === 'reduzido') actions = `<button class="btn pri" onclick="App.startSession('${rec.split}','${rec.kind}')">Iniciar</button><button class="btn" onclick="App.previewWorkout()">Exercícios</button>`;
+    else if (rec.kind === 'hyrox') actions = `<button class="btn k" onclick="App.logForm('hyrox',{planId:'${rec.planId}'})">Registrar</button>`;
+    else if (rec.kind === 'padel') actions = `<button class="btn k" onclick="App.logForm('padel',{planId:'${rec.planId}'})">Registrar</button>`;
+    else if (rec.kind === 'leve' || rec.kind === 'recuperacao') actions = `<button class="btn k" onclick="App.recoverySheet()">Ver sessão</button>`;
     else if (rec.kind === 'descanso') actions = `<button class="btn ghost" onclick="App.chooseSplit(true)">Treinar mesmo assim</button>`;
     const muscles = (rec.muscles || []).map(m => `<span class="tag">${L.MUSCLES[m].short}</span>`).join('');
     return `<div class="hero k-${k.k}"><span class="badge">${IC[k.i].replace('<svg', '<svg width="14" height="14"')} ${k.l}</span>
       <h1>${esc(rec.title)}</h1><div class="mu">${esc(rec.objective || '')}</div>
-      <div class="meta">${rec.minutes ? `<span>${IC.clock.replace('<svg', '<svg width="15" height="15" style="vertical-align:-3px"')} <b>~${rec.minutes} min</b></span>` : ''}<span>Check-in: <b>${ci ? 'feito' : 'pendente'}</b></span>${rec.time ? `<span>Horário: <b>${rec.time}</b></span>` : ''}</div>
+      <div class="meta">${rec.minutes ? `<span><b>~${rec.minutes} min</b></span>` : ''}${rec.time ? `<span><b>${rec.time}</b></span>` : ''}</div>
       ${muscles ? `<div class="tags">${muscles}</div>` : ''}
       ${rec.alerts.map(a => `<div class="alert">${esc(a)}</div>`).join('')}
-      <details class="why"><summary>${IC.info.replace('<svg', '<svg width="14" height="14" style="vertical-align:-2px"')} Por que esta recomendação?</summary><ul>${rec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>
-      <div class="btns">${actions}</div>
-      <button class="btn ghost full" style="margin-top:10px" onclick="App.quickAdd()">${IC.plus} Registrar atividade não programada</button></div>`;
+      <details class="why"><summary>Por quê?</summary><ul>${rec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>
+      ${actions ? `<div class="btns">${actions}</div>` : ''}</div>`;
   }
 
   function muscleInfo(m) {
     const { rec } = ctx();
     const r = rec.recovery[m];
     const src = r.sources.sort((a, b) => b.amount - a.amount).slice(0, 6);
-    openSheet(`<h2>${L.MUSCLES[m].label}</h2><div class="row"><div class="kpi grow"><div class="v st-${r.status}">${r.pct}%</div><div class="l">recuperação estimada</div></div></div>
-      <p class="mu sm">Calculado a partir do volume, proximidade da falha (RIR), intensidade das atividades e decaimento ao longo do tempo (meia-vida ~${Math.round(L.MUSCLES[m].tau * 0.69)} h).${r.notes.length ? ' Ajustado por ' + r.notes.join(', ') + '.' : ''}</p>
-      <h3>O que ainda pesa</h3><div class="list">${src.length ? src.map(s => { const a = S.activities.find(x => x.id === s.id); return `<div class="it">${icoBox(TYPE[s.type].i, TYPE[s.type].k)}<div class="grow"><div>${a ? esc(actTitle(a)) : s.type}</div><div class="mu sm">${dm(s.date)} · carga residual ${s.amount.toFixed(1)}</div></div></div>`; }).join('') : '<div class="empty">Nenhuma carga recente.</div>'}</div>`);
+    openSheet(`<h2>${L.MUSCLES[m].label}</h2><div class="kpi"><div class="v st-${r.status}">${r.pct}%</div><div class="l">recuperado</div></div>
+      ${r.notes.length ? `<p class="mu sm">Ajustado: ${r.notes.join(', ')}</p>` : ''}<h3 style="margin-top:12px">Carga recente</h3><div class="list">${src.length ? src.map(s => { const a = S.activities.find(x => x.id === s.id); return `<div class="it">${icoBox(TYPE[s.type].i, TYPE[s.type].k)}<div class="grow"><div>${a ? esc(actTitle(a)) : s.type}</div><div class="mu sm">${dm(s.date)}</div></div></div>`; }).join('') : '<div class="empty">Nenhuma carga recente.</div>'}</div>`);
   }
 
   function recoverySheet() {
-    openSheet(`<h2>Sessão leve / recuperação</h2><p class="mu sm">Sem dor, em ritmo confortável.</p><div class="list">${L.RECOVERY_SESSION.map(x => `<div class="it">${icoBox('leaf', 'rest')}<div><div class="b">${x.name}</div><div class="mu sm">${x.detail}</div></div></div>`).join('')}</div>
-      <div class="btns"><button class="btn pri" onclick="App.logRecovery()">Registrar como feito</button></div>`);
+    openSheet(`<h2>Sessão leve</h2><div class="list">${L.RECOVERY_SESSION.map(x => `<div class="it">${icoBox('leaf', 'rest')}<div><div class="b">${x.name}</div><div class="mu sm">${x.detail}</div></div></div>`).join('')}</div>
+      <div class="btns"><button class="btn pri" onclick="App.logRecovery()">Feito</button></div>`);
   }
   function logRecovery() {
     withRecalc(() => { S.activities.push({ id: uid(), type: 'other', subtype: 'mobilidade', date: todayStr(), time: nowHM(), duration: 25, rpe: 3 }); }, 'Recuperação registrada.');
@@ -221,16 +247,16 @@
   function checkin() {
     const c = S.checkins[todayStr()] || {};
     const sev = c.soreLevel || 0;
-    openSheet(`<h2>Check-in de hoje</h2><p class="mu sm">Nenhuma resposta sozinha libera ou bloqueia o treino: as regras combinam os sinais.</p>
-      <div class="field"><label>1. Como está sua disposição hoje?</label>${chipsHTML('energy', [[1, 'Muito baixa'], [2, 'Baixa'], [3, 'Normal'], [4, 'Boa'], [5, 'Ótima']], c.energy || 3)}</div>
-      <div class="field"><label>2. Como foi sua noite de sono?</label>${chipsHTML('sleep', [[1, 'Péssima'], [2, 'Ruim'], [3, 'Razoável'], [4, 'Boa'], [5, 'Ótima']], c.sleep || 4)}</div>
-      <div class="field"><label>3. Está sentindo dores musculares?</label>${chipsHTML('soreLevel', [[0, 'Não'], [2, 'Leve'], [3, 'Moderada'], [4, 'Forte']], sev, { on: 'soreToggle' })}
-        <div id="soreBox" style="margin-top:10px;${sev ? '' : 'display:none'}"><div class="mu xs" style="margin-bottom:6px">Onde?</div>${chipsHTML('sore', MORDER.map(m => [m, L.MUSCLES[m].short]), c.sore || [], { multi: 1 })}</div></div>
-      <div class="field"><label>4. Desconforto no cotovelo (0 = nenhum, 10 = máximo)</label>${rangeHTML('elbow', 0, 10, c.elbow || 0)}</div>
-      <div class="field"><label>5. Qual o nível de cansaço?</label>${chipsHTML('fatigue', [[1, 'Nenhum'], [2, 'Leve'], [3, 'Moderado'], [4, 'Alto'], [5, 'Exausto']], c.fatigue || 2)}</div>
-      <div class="field"><label>6. Quanto tempo você tem hoje?</label>${chipsHTML('time', [[20, '20 min'], [30, '30'], [45, '45'], [60, '60'], [75, '75'], [90, '90+']], c.time || S.profile.defaultMinutes)}</div>
-      <div class="field"><label>7. Fez alguma atividade física ontem?</label>${chipsHTML('yesterday', [['nao', 'Não'], ['gym', 'Musculação'], ['hyrox', 'HYROX'], ['padel', 'Padel'], ['other', 'Outra']], c.yesterday || 'nao')}</div>
-      <button class="btn pri full" onclick="App.saveCheckin()">Salvar e ver recomendação</button>`);
+    openSheet(`<h2>Check-in</h2>
+      <div class="field"><label>Disposição</label>${chipsHTML('energy', [[1, 'Muito baixa'], [2, 'Baixa'], [3, 'Normal'], [4, 'Boa'], [5, 'Ótima']], c.energy || 3)}</div>
+      <div class="field"><label>Sono</label>${chipsHTML('sleep', [[1, 'Péssima'], [2, 'Ruim'], [3, 'Razoável'], [4, 'Boa'], [5, 'Ótima']], c.sleep || 4)}</div>
+      <div class="field"><label>Dores musculares</label>${chipsHTML('soreLevel', [[0, 'Não'], [2, 'Leve'], [3, 'Moderada'], [4, 'Forte']], sev, { on: 'soreToggle' })}
+        <div id="soreBox" style="margin-top:10px;${sev ? '' : 'display:none'}">${chipsHTML('sore', MORDER.map(m => [m, L.MUSCLES[m].short]), c.sore || [], { multi: 1 })}</div></div>
+      <div class="field"><label>Cotovelo (0–10)</label>${rangeHTML('elbow', 0, 10, c.elbow || 0)}</div>
+      <div class="field"><label>Cansaço</label>${chipsHTML('fatigue', [[1, 'Nenhum'], [2, 'Leve'], [3, 'Moderado'], [4, 'Alto'], [5, 'Exausto']], c.fatigue || 2)}</div>
+      <div class="field"><label>Tempo disponível (min)</label>${chipsHTML('time', [[20, '20'], [30, '30'], [45, '45'], [60, '60'], [75, '75'], [90, '90+']], c.time || S.profile.defaultMinutes)}</div>
+      <div class="field"><label>Treinou ontem?</label>${chipsHTML('yesterday', [['nao', 'Não'], ['gym', 'Musculação'], ['hyrox', 'HYROX'], ['padel', 'Padel'], ['other', 'Outra']], c.yesterday || 'nao')}</div>
+      <button class="btn pri full" onclick="App.saveCheckin()">Salvar</button>`);
   }
   function soreToggle(v) { $('#soreBox').style.display = Number(v) ? '' : 'none'; }
   function saveCheckin() {
@@ -257,13 +283,13 @@
   // ================= REGISTRO RÁPIDO =================
   function quickAdd(date) {
     const d = date || todayStr();
-    const opt = (fn, i, k, t, s) => `<div class="it" onclick="${fn}">${icoBox(i, k)}<div class="grow"><div class="b">${t}</div><div class="mu sm">${s}</div></div><span class="mu">${IC.right}</span></div>`;
-    openSheet(`<h2>Registrar atividade</h2><p class="mu sm">${d === todayStr() ? 'Hoje' : cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'short' }))} · o plano é recalculado ao salvar.</p><div class="list">
-      ${opt(`App.logForm('padel',{date:'${d}'})`, 'racket', 'padel', 'Partida de padel', 'Registro rápido: duração, intensidade e desconfortos')}
-      ${opt(`App.logForm('hyrox',{date:'${d}'})`, 'flame', 'hyrox', 'Aula de HYROX', 'Desconta 1 crédito do mês')}
-      ${opt(`App.chooseSplit(false,'${d}')`, 'dumbbell', 'gym', 'Musculação', 'Abrir sessão e registrar séries')}
-      ${opt(`App.logForm('other',{date:'${d}'})`, 'run', 'other', 'Outra atividade', 'Corrida, bike, futebol, mobilidade…')}
-      ${opt(`App.elbowSheet()`, 'elbow', 'bad', 'Sintoma no cotovelo', 'Registrar desconforto e acompanhar evolução')}
+    const opt = (fn, i, k, t) => `<div class="it" onclick="${fn}">${icoBox(i, k)}<div class="grow b">${t}</div><span class="mu">${IC.right}</span></div>`;
+    openSheet(`<h2>Registrar</h2><p class="mu sm">${d === todayStr() ? 'Hoje' : cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'short' }))}</p><div class="list">
+      ${opt(`App.logForm('padel',{date:'${d}'})`, 'racket', 'padel', 'Padel')}
+      ${opt(`App.logForm('hyrox',{date:'${d}'})`, 'flame', 'hyrox', 'HYROX')}
+      ${opt(`App.chooseSplit(false,'${d}')`, 'dumbbell', 'gym', 'Musculação')}
+      ${opt(`App.logForm('other',{date:'${d}'})`, 'run', 'other', 'Outra atividade')}
+      ${opt(`App.elbowSheet()`, 'elbow', 'bad', 'Cotovelo')}
     </div>`);
   }
 
@@ -280,15 +306,15 @@
     if (type === 'other') html += `<div class="field"><label>Tipo</label>${chipsHTML('subtype', Object.entries(L.OTHER_TYPES).map(([k, v]) => [k, v.label]), a ? a.subtype : 'corrida')}</div>`;
     html += `<div class="field"><label>Duração (min)</label>${chipsHTML('durc', [[45, '45'], [60, '60'], [90, '90'], [120, '120']], dur, { on: 'durPick' })}<input type="number" name="duration" inputmode="numeric" value="${dur}" style="margin-top:8px"></div>`;
     if (type === 'padel') html += `<div class="field"><label>Intensidade</label>${chipsHTML('intensity', [['leve', 'Leve'], ['moderada', 'Moderada'], ['intensa', 'Intensa']], a ? a.intensity || 'moderada' : 'moderada', { on: 'intPick' })}</div>`;
-    html += `<div class="field"><label>Percepção de esforço (RPE 1–10)</label>${rangeHTML('rpe', 1, 10, rpe)}</div>`;
+    html += `<div class="field"><label>Esforço (RPE 1–10)</label>${rangeHTML('rpe', 1, 10, rpe)}</div>`;
     if (type === 'hyrox') {
-      html += `<div class="field"><label>Exercícios/estações realizados</label>${chipsHTML('stations', Object.entries(L.HYROX_STATIONS).map(([k, v]) => [k, v.label]), a ? a.stations || [] : [], { multi: 1 })}</div>
-        <div class="field"><label>Grupos musculares mais exigidos (opcional)</label>${chipsHTML('muscles', MORDER.map(m => [m, L.MUSCLES[m].short]), a ? a.muscles || [] : [], { multi: 1 })}</div>
-        <div class="field"><label>Fadiga após a aula</label>${chipsHTML('fatigue', [[1, 'Mínima'], [2, 'Leve'], [3, 'Moderada'], [4, 'Alta'], [5, 'Exausto']], a ? a.fatigue || 3 : 3)}</div>`;
+      html += `<div class="field"><label>Estações</label>${chipsHTML('stations', Object.entries(L.HYROX_STATIONS).map(([k, v]) => [k, v.label]), a ? a.stations || [] : [], { multi: 1 })}</div>
+        <div class="field"><label>Músculos mais exigidos</label>${chipsHTML('muscles', MORDER.map(m => [m, L.MUSCLES[m].short]), a ? a.muscles || [] : [], { multi: 1 })}</div>
+        <div class="field"><label>Fadiga depois</label>${chipsHTML('fatigue', [[1, 'Mínima'], [2, 'Leve'], [3, 'Moderada'], [4, 'Alta'], [5, 'Exausto']], a ? a.fatigue || 3 : 3)}</div>`;
     }
-    html += `<div class="field"><label>Desconforto no cotovelo (0–10)</label>${rangeHTML('elbow', 0, 10, a ? a.elbow || 0 : 0)}</div>
-      <div class="field"><label>Outros desconfortos (durante ou depois)</label><input name="discomfort" placeholder="ex.: ombro direito, punho, lombar" value="${esc(a ? a.discomfort : '')}"></div>
-      <div class="field"><label>Observações</label><textarea name="notes">${esc(a ? a.notes : '')}</textarea></div>
+    html += `<div class="field"><label>Cotovelo (0–10)</label>${rangeHTML('elbow', 0, 10, a ? a.elbow || 0 : 0)}</div>
+      <details class="why"><summary>+ Desconfortos e notas</summary><div class="field"><input name="discomfort" placeholder="Outros desconfortos" value="${esc(a ? a.discomfort : '')}"></div><textarea name="notes" placeholder="Notas">${esc(a ? a.notes : '')}</textarea></details>
+      <div style="height:14px"></div>
       <button class="btn pri full" onclick="App.saveActivity('${type}','${o.editId || ''}','${o.planId || ''}')">Salvar</button>`;
     openSheet(html);
   }
@@ -310,9 +336,9 @@
       const pl = planId ? S.plan.find(p => p.id === planId) : S.plan.find(p => p.type === type && p.date === date && !p.doneId);
       if (pl && !editId) pl.doneId = a.id;
       syncElbow(a, type === 'other' ? (L.OTHER_TYPES[a.subtype] || {}).label : TYPE[type].l);
-    }, ({ hyrox: 'Aula de HYROX registrada.', padel: 'Partida de padel registrada.', other: 'Atividade registrada.' })[type] + (type === 'hyrox' ? ` Créditos restantes: ${E.hyroxCredits(S, date).remaining - (editId ? 0 : 1)}.` : ''));
+    }, ({ hyrox: 'Aula de HYROX registrada.', padel: 'Partida de padel registrada.', other: 'Atividade registrada.' })[type] + (type === 'hyrox' ? ` ${E.hyroxCredits(S, date).remaining - (editId ? 0 : 1)} créditos.` : ''));
     closeSheet();
-    if (a.elbow >= 5) setTimeout(() => toast('Desconforto no cotovelo ≥ 5/10. Treinos com preensão serão evitados. Se persistir ou piorar, procure fisioterapeuta ou médico.', 7000), 6000);
+    if (a.elbow >= 5) setTimeout(() => toast('Cotovelo ≥ 5/10: exercícios de pegada removidos. Se persistir, procure avaliação.', 6000), 6000);
   }
   function syncElbow(a, ctxLabel) {
     S.elbowLog = S.elbowLog.filter(e => e.actId !== a.id);
@@ -324,9 +350,9 @@
   function chooseSplit(force, date) {
     const { rec } = ctx();
     const d = date || todayStr();
-    openSheet(`<h2>Escolher treino</h2>${force ? `<div class="alert w">A recomendação de hoje é <b>${KIND[rec.kind].l.toLowerCase()}</b>. Se treinar, prefira a versão reduzida.</div>` : ''}
+    openSheet(`<h2>Escolher treino</h2>${force ? `<div class="alert w">Hoje: ${KIND[rec.kind].l.toLowerCase()}. Prefira reduzido.</div>` : ''}
       <p class="mu sm">${d === todayStr() ? 'Hoje' : 'Data: ' + dm(d)}</p><div class="list">` +
-      ['A', 'B', 'C'].map(s => { const sp = L.SPLITS[s]; const avg = Math.round(sp.primary.reduce((x, m) => x + rec.recovery[m].pct, 0) / 3); return `<div class="it">${icoBox('dumbbell', 'gym')}<div class="grow"><div class="b">${sp.name} — ${sp.title}</div><div class="mu sm">recuperação ${avg}%</div></div></div><div class="btns" style="margin:0 0 8px"><button class="btn sm" onclick="App.startSession('${s}','reduzido','${d}')">Reduzido</button><button class="btn sm pri" onclick="App.startSession('${s}','completo','${d}')">Completo</button></div>`; }).join('') + '</div>');
+      ['A', 'B', 'C'].map(s => { const sp = L.SPLITS[s]; const avg = Math.round(sp.primary.reduce((x, m) => x + rec.recovery[m].pct, 0) / 3); return `<div class="it">${icoBox('dumbbell', 'gym')}<div class="grow"><div class="b">${sp.name} · ${sp.title}</div><div class="mu sm">${avg}% recuperado</div></div></div><div class="btns" style="margin:0 0 8px"><button class="btn sm" onclick="App.startSession('${s}','reduzido','${d}')">Reduzido</button><button class="btn sm pri" onclick="App.startSession('${s}','completo','${d}')">Completo</button></div>`; }).join('') + '</div>');
   }
   function startSession(split, mode, date, forced) {
     if (S.session && !forced) { ask('Há uma sessão em andamento. Descartá-la e iniciar outra?', () => startSession(split, mode, date, true), 'Descartar e iniciar', true); return; }
@@ -355,16 +381,16 @@
     const s = S.session; if (!s) return;
     const el = $('#session'); const sc = el.scrollTop;
     const sp = L.SPLITS[s.split];
-    let html = `<div class="s-head"><button class="btn sm ghost" onclick="App.minimizeSession()">${IC.left.replace('<svg', '<svg width="18" height="18"')}</button><div class="grow" style="text-align:center"><div class="b">${sp ? sp.name + ' · ' + sp.title : 'Musculação'}</div><div class="mu xs"><span id="elapsed"></span> · ${s.mode === 'reduzido' ? 'reduzido · RIR 2–3' : 'completo · RIR 1–2'}</div></div><button class="btn sm pri" onclick="App.finishSession()">Finalizar</button></div>
-      <div class="row" style="margin:4px 0 12px"><span class="mu sm">Data</span><input type="date" value="${s.date}" style="max-width:170px" onchange="App.sessField('date',this.value)"></div>`;
+    let html = `<div class="s-head"><button class="btn sm ghost" onclick="App.minimizeSession()">${IC.left.replace('<svg', '<svg width="18" height="18"')}</button><div class="grow" style="text-align:center"><div class="b">${sp ? sp.name : 'Musculação'}${s.mode === 'reduzido' ? ' · reduzido' : ''}</div><div class="mu xs" id="elapsed"></div></div><button class="btn sm pri" onclick="App.finishSession()">Finalizar</button></div>
+      ${s.date !== todayStr() || s.editing ? `<div class="row" style="margin:4px 0 12px"><input type="date" value="${s.date}" style="max-width:170px" onchange="App.sessField('date',this.value)"></div>` : ''}`;
     (s.notes || []).forEach(n => { html += `<div class="alert w">${esc(n)}</div>`; });
     s.exercises.forEach((ex, i) => {
       const d = L.EX[ex.exId];
-      html += `<div class="ex${ex.pain ? ' pain' : ''}"><div class="row between"><div class="grow" onclick="App.exInfo('${ex.exId}')"><div class="b" style="font-size:16px">${esc(d.name)}</div><div class="mu sm">${L.MUSCLES[d.primary].short} · ${ex.target.sets}×${esc(ex.target.reps)} · descanso ${ex.target.rest}s · RIR ${ex.target.rir}</div></div><button class="btn sm ghost" onclick="App.swapSheet(${i})" aria-label="Trocar">${IC.swap.replace('<svg', '<svg width="18" height="18"')}</button></div>
-        ${ex.suggestion ? `<div class="mu xs" style="margin-top:6px">${esc(ex.suggestion)}</div>` : ''}${ex.why ? `<div class="xs st-parcial">${esc(ex.why)}</div>` : ''}${ex.pain ? '<div class="xs st-fadigado b">Marcado como doloroso — interrompa se houver dor.</div>' : ''}${ex.note ? `<div class="xs mu">Nota: ${esc(ex.note)}</div>` : ''}
+      html += `<div class="ex${ex.pain ? ' pain' : ''}"><div class="row between"><div class="grow" onclick="App.exInfo('${ex.exId}')"><div class="b" style="font-size:16px">${esc(d.name)}</div><div class="mu sm">${ex.target.sets}×${esc(ex.target.reps)} · ${ex.target.rest}s · RIR ${ex.target.rir}</div></div><button class="btn sm ghost" onclick="App.swapSheet(${i})" aria-label="Trocar">${IC.swap.replace('<svg', '<svg width="18" height="18"')}</button></div>
+        ${ex.suggestion ? `<div class="mu xs" style="margin-top:6px">${esc(ex.suggestion)}</div>` : ''}${ex.why ? `<div class="xs st-parcial">${esc(ex.why)}</div>` : ''}${ex.pain ? '<div class="xs st-fadigado b">Dor — interrompa</div>' : ''}${ex.note ? `<div class="xs mu">Nota: ${esc(ex.note)}</div>` : ''}
         <table class="sets"><tr><th></th><th>kg</th><th>reps</th><th>RIR</th><th></th></tr>` +
         ex.sets.map((st, j) => `<tr class="${st.done ? 'done' : ''}"><td class="n">${j + 1}</td><td><input inputmode="decimal" value="${esc(st.kg)}" onchange="App.setVal(${i},${j},'kg',this.value)"></td><td><input inputmode="numeric" value="${esc(st.reps)}" placeholder="${esc(String(ex.target.reps).split('-')[0])}" onchange="App.setVal(${i},${j},'reps',this.value)"></td><td><select onchange="App.setVal(${i},${j},'rir',this.value)">${['', '0', '1', '2', '3', '4'].map(v => `<option value="${v}"${String(st.rir) === v ? ' selected' : ''}>${v === '' ? '—' : v === '4' ? '4+' : v}</option>`).join('')}</select></td><td><button class="chk${st.done ? ' on' : ''}" onclick="App.toggleSet(${i},${j})">${IC.check.replace('<svg', '<svg width="20" height="20"')}</button></td></tr>`).join('') +
-        `</table><div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn sm" onclick="App.addSet(${i})">+ Série</button><button class="btn sm" onclick="App.noteSheet(${i})">Dificuldade</button><button class="btn sm danger" onclick="App.flagPain(${i})">Dor</button><button class="btn sm ghost" onclick="App.removeEx(${i})">Remover</button></div></div>`;
+        `</table><div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn sm" onclick="App.addSet(${i})">+ Série</button><button class="btn sm" onclick="App.noteSheet(${i})">Nota</button><button class="btn sm danger" onclick="App.flagPain(${i})">Dor</button><button class="btn sm ghost" onclick="App.removeEx(${i})">×</button></div></div>`;
     });
     html += `<button class="btn ghost full" onclick="App.addExerciseSheet()">${IC.plus} Adicionar exercício</button>
       <button class="btn danger full" style="margin-top:10px" onclick="App.discardSession()">${s.editing ? 'Cancelar edição' : 'Descartar sessão'}</button>`;
@@ -378,9 +404,9 @@
     const rb = $('#restbar');
     if (restEnd && sessionOpen) {
       const left = Math.ceil((restEnd - Date.now()) / 1000);
-      if (left <= 0) { restEnd = 0; rb.classList.remove('on'); try { navigator.vibrate && navigator.vibrate(300); } catch (x) { } toast('Descanso concluído — próxima série.', 2000); return; }
+      if (left <= 0) { restEnd = 0; rb.classList.remove('on'); try { navigator.vibrate && navigator.vibrate(300); } catch (x) { } toast('Próxima série', 1500); return; }
       rb.classList.add('on');
-      rb.innerHTML = `<div class="grow"><div class="mu xs">Descanso</div><div class="t">${pad(Math.floor(left / 60))}:${pad(left % 60)}</div></div><button class="btn sm" onclick="App.restAdd(15)">+15s</button><button class="btn sm pri" onclick="App.restAdd(-999)">Pular</button>`;
+      rb.innerHTML = `<div class="grow"><div class="t">${pad(Math.floor(left / 60))}:${pad(left % 60)}</div></div><button class="btn sm" onclick="App.restAdd(15)">+15s</button><button class="btn sm pri" onclick="App.restAdd(-999)">Pular</button>`;
     } else rb.classList.remove('on');
     if (!s) { clearInterval(tick); tick = null; }
   }
@@ -398,7 +424,7 @@
   function removeEx(i) { ask('Remover este exercício da sessão?', () => { S.session.exercises.splice(i, 1); save(); renderSession(); }, 'Remover', true); }
   function noteSheet(i) {
     const ex = S.session.exercises[i];
-    openSheet(`<h2>Dificuldade / observação</h2><p class="mu sm">${esc(L.EX[ex.exId].name)}</p><textarea name="note" placeholder="ex.: técnica instável na última série, pegada cansou">${esc(ex.note || '')}</textarea><button class="btn pri full" style="margin-top:12px" onclick="App.saveNote(${i})">Salvar</button>`);
+    openSheet(`<h2>Nota</h2><p class="mu sm">${esc(L.EX[ex.exId].name)}</p><textarea name="note" placeholder="Dificuldade, técnica…">${esc(ex.note || '')}</textarea><button class="btn pri full" style="margin-top:12px" onclick="App.saveNote(${i})">Salvar</button>`);
   }
   function saveNote(i) { S.session.exercises[i].note = fv('note'); save(); closeSheet(); renderSession(); }
   function flagPain(i) {
@@ -410,7 +436,7 @@
     ex.pain = true;
     if (!S.painfulExercises.includes(ex.exId)) S.painfulExercises.push(ex.exId);
     save(); renderSession();
-    toast('Exercício bloqueado nas próximas recomendações. Interrompa se houver dor e, se persistir, procure avaliação profissional.', 6000);
+    toast('Exercício bloqueado.', 2500);
     setTimeout(() => swapSheet(i), 600);
   }
   function blockedSet() {
@@ -422,9 +448,8 @@
     const ex = S.session.exercises[i], d = L.EX[ex.exId];
     const { max, painful } = blockedSet();
     const alts = L.EXERCISES.filter(e => e.id !== ex.exId && (e.primary === d.primary)).sort((a, b) => a.elbow - b.elbow);
-    openSheet(`<h2>Trocar exercício</h2><p class="mu sm">Alternativas para ${L.MUSCLES[d.primary].label.toLowerCase()} · atual: ${esc(d.name)}</p>
-      <label class="row sm" style="margin:6px 0 10px"><input type="checkbox" id="remember" checked style="width:auto"> Lembrar esta troca nos próximos treinos</label><div class="list">` +
-      alts.map(e => { const bl = painful.has(e.id) ? 'marcado como doloroso' : e.elbow > max ? 'evitar: exige preensão/punho' : ''; return `<div class="it" ${bl ? 'style="opacity:.45"' : `onclick="App.doSwap(${i},'${e.id}')"`}>${icoBox('dumbbell', bl ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${esc(e.equipment)}${bl ? ' · ' + bl : ''}</div></div></div>`; }).join('') + '</div>');
+    openSheet(`<h2>Trocar exercício</h2><label class="row sm mu" style="margin:6px 0 10px"><input type="checkbox" id="remember" checked style="width:auto"> Lembrar troca</label><div class="list">` +
+      alts.map(e => { const bl = painful.has(e.id) ? 'dor' : e.elbow > max ? 'cotovelo' : ''; return `<div class="it" ${bl ? 'style="opacity:.45"' : `onclick="App.doSwap(${i},'${e.id}')"`}>${icoBox('dumbbell', bl ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${esc(e.equipment)}${bl ? ' · ' + bl : ''}</div></div></div>`; }).join('') + '</div>');
   }
   function doSwap(i, id) {
     const ex = S.session.exercises[i], old = ex.exId, d = L.EX[id];
@@ -444,7 +469,7 @@
   function addList(q) {
     q = q.toLowerCase();
     const { max, painful } = blockedSet();
-    return L.EXERCISES.filter(e => !q || e.name.toLowerCase().includes(q) || L.MUSCLES[e.primary].label.toLowerCase().includes(q)).map(e => { const bl = painful.has(e.id) || e.elbow > max; return `<div class="it" onclick="App.doAdd('${e.id}')">${icoBox('dumbbell', bl ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${L.MUSCLES[e.primary].short}${bl ? ' · atenção: cotovelo/dor' : ''}</div></div></div>`; }).join('');
+    return L.EXERCISES.filter(e => !q || e.name.toLowerCase().includes(q) || L.MUSCLES[e.primary].label.toLowerCase().includes(q)).map(e => { const bl = painful.has(e.id) || e.elbow > max; return `<div class="it" onclick="App.doAdd('${e.id}')">${icoBox('dumbbell', bl ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${L.MUSCLES[e.primary].short}</div></div></div>`; }).join('');
   }
   function filterAdd(q) { $('#addList').innerHTML = addList(q); }
   function doAdd(id) {
@@ -458,14 +483,14 @@
   function finishSession() {
     const s = S.session;
     const done = s.exercises.reduce((n, e) => n + e.sets.filter(x => x.done).length, 0);
-    if (!done) return toast('Marque ao menos uma série como concluída (✓) antes de finalizar.');
+    if (!done) return toast('Marque ao menos uma série (✓).');
     const mins = Math.max(10, Math.round((Date.now() - s.startedAt) / 60000));
-    openSheet(`<h2>Finalizar treino</h2><p class="mu sm">${done} séries concluídas.</p>
+    openSheet(`<h2>Finalizar</h2><p class="mu sm">${done} séries</p>
       <div class="field"><label>Duração (min)</label><input type="number" name="duration" inputmode="numeric" value="${s.editing ? Math.round((Date.now() - s.startedAt) / 60000) : mins}"></div>
-      <div class="field"><label>Esforço geral da sessão (RPE 1–10)</label>${rangeHTML('rpe', 1, 10, s.rpe || 8)}</div>
-      <div class="field"><label>Desconforto no cotovelo (0–10)</label>${rangeHTML('elbow', 0, 10, s.elbow || 0)}</div>
-      <div class="field"><label>Observações</label><textarea name="notes">${esc(s.notesText || '')}</textarea></div>
-      <button class="btn pri full" onclick="App.saveSession()">Salvar treino</button>`);
+      <div class="field"><label>Esforço (RPE 1–10)</label>${rangeHTML('rpe', 1, 10, s.rpe || 8)}</div>
+      <div class="field"><label>Cotovelo (0–10)</label>${rangeHTML('elbow', 0, 10, s.elbow || 0)}</div>
+      <textarea name="notes" placeholder="Notas">${esc(s.notesText || '')}</textarea>
+      <button class="btn pri full" style="margin-top:14px" onclick="App.saveSession()">Salvar</button>`);
   }
   function saveSession() {
     const s = S.session;
@@ -481,7 +506,7 @@
       if (pl) pl.doneId = act.id;
       syncElbow(act, 'Musculação');
       S.session = null;
-    }, 'Treino salvo no histórico.');
+    }, 'Treino salvo.');
     restEnd = 0; closeSheet(); sessionOpen = false; $('#session').classList.remove('open'); render();
   }
 
@@ -489,7 +514,7 @@
   function treinos() {
     const tt = S.ui.tTab || 'hoje';
     const seg = `<div class="seg">${[['hoje', 'Hoje'], ['divisoes', 'Divisões'], ['biblioteca', 'Biblioteca'], ['historico', 'Histórico']].map(([k, l]) => `<button class="${tt === k ? 'on' : ''}" onclick="App.tTab('${k}')">${l}</button>`).join('')}</div>`;
-    let html = `<div class="top"><h1>Treinos</h1></div>` + seg;
+    let html = `<div class="top row between"><h1>Treinos</h1><button class="iconbtn" aria-label="Registrar atividade" onclick="App.quickAdd()">${IC.plus}</button></div>` + seg;
     if (tt === 'hoje') html += workoutToday();
     if (tt === 'divisoes') html += splitsView();
     if (tt === 'biblioteca') html += libraryView();
@@ -499,12 +524,12 @@
   function tTab(k) { S.ui.tTab = k; save(); render(); }
   function exRow(e) {
     const d = L.EX[e.exId];
-    return `<div class="it" onclick="App.exInfo('${e.exId}')">${icoBox('dumbbell', 'gym')}<div class="grow"><div class="b">${esc(d.name)}</div><div class="mu sm">${e.sets}×${esc(e.reps)} · ${e.rest}s · RIR ${e.rir}</div><div class="mu xs">${esc(e.suggestion || '')}</div>${e.why ? `<div class="xs st-parcial">${esc(e.why)}</div>` : ''}</div></div>`;
+    return `<div class="it" onclick="App.exInfo('${e.exId}')">${icoBox('dumbbell', 'gym')}<div class="grow"><div class="b">${esc(d.name)}</div><div class="mu sm">${e.sets}×${esc(e.reps)} · ${e.rest}s${e.suggestionKg ? ' · ' + e.suggestionKg + ' kg' : ''}</div></div></div>`;
   }
   function workoutToday() {
     const { rec } = ctx();
-    if (rec.workout) return `<div class="card"><div class="row between"><div><div class="b">${esc(rec.title)}</div><div class="mu sm">~${rec.minutes} min · ${rec.workout.exercises.length} exercícios</div></div></div><div class="list">${rec.workout.exercises.map(exRow).join('')}</div>${rec.workout.notes.map(n => `<div class="alert w">${esc(n)}</div>`).join('')}<button class="btn pri full" style="margin-top:10px" onclick="App.startSession('${rec.split}','${rec.kind}')">Iniciar treino</button></div>`;
-    return `<div class="card"><div class="b">${esc(rec.title)}</div><p class="mu sm">${esc(rec.reasons[rec.reasons.length - 1] || '')}</p><button class="btn ghost full" onclick="App.chooseSplit(true)">Escolher treino manualmente</button></div>`;
+    if (rec.workout) return `<div class="card"><div class="b">${esc(rec.title)}</div><div class="mu sm">~${rec.minutes} min</div><div class="list">${rec.workout.exercises.map(exRow).join('')}</div>${rec.workout.notes.map(n => `<div class="alert w">${esc(n)}</div>`).join('')}<button class="btn pri full" style="margin-top:10px" onclick="App.startSession('${rec.split}','${rec.kind}')">Iniciar</button></div>`;
+    return `<div class="card"><div class="b">${esc(rec.title)}</div><button class="btn ghost full" style="margin-top:12px" onclick="App.chooseSplit(true)">Escolher treino</button></div>`;
   }
   function previewWorkout() { S.ui.tab = 'treinos'; S.ui.tTab = 'hoje'; save(); render(); window.scrollTo(0, 0); }
   function splitsView() {
@@ -513,15 +538,15 @@
       const sp = L.SPLITS[s];
       const w = E.buildWorkout(S, s, { mode: 'completo', minutes: (ci && ci.time) || S.profile.defaultMinutes, recovery: rec.recovery, elbowLevel: rec.elbow.level });
       const avg = Math.round(sp.primary.reduce((x, m) => x + rec.recovery[m].pct, 0) / 3);
-      return `<div class="card"><div class="row between"><div><div class="b">${sp.name} — ${sp.title}</div><div class="mu sm">${esc(sp.objective)} · recuperação ${avg}%</div></div></div><div class="list">${w.exercises.map(exRow).join('')}</div><div class="btns"><button class="btn sm" onclick="App.startSession('${s}','reduzido')">Reduzido</button><button class="btn sm pri" onclick="App.startSession('${s}','completo')">Iniciar</button></div></div>`;
-    }).join('') + `<p class="mu xs">A divisão inicial (A/B/C) é ajustada automaticamente: o motor escolhe a de músculos mais recuperados, evita pernas na véspera do HYROX e reduz puxadas com cotovelo sensível.</p>`;
+      return `<div class="card"><div class="row between"><div><div class="b">${sp.name} · ${sp.title}</div><div class="mu sm">${avg}% recuperado</div></div></div><div class="list">${w.exercises.map(exRow).join('')}</div><div class="btns"><button class="btn sm" onclick="App.startSession('${s}','reduzido')">Reduzido</button><button class="btn sm pri" onclick="App.startSession('${s}','completo')">Iniciar</button></div></div>`;
+    }).join('');
   }
   function libraryView() {
     const g = S.ui.libGroup || 'todos', q = (S.ui.libQ || '').toLowerCase();
     const groups = [['todos', 'Todos']].concat(L.GROUPS.map(x => [x.id, x.label]));
     const grp = L.GROUPS.find(x => x.id === g);
     const list = L.EXERCISES.filter(e => (!grp || grp.muscles.includes(e.primary)) && (!q || e.name.toLowerCase().includes(q)));
-    return `<input class="search" placeholder="Buscar exercício" value="${esc(S.ui.libQ || '')}" onchange="App.libQ(this.value)">${chipsHTML('libg', groups, g, { on: 'libGroup' })}<div class="card list" style="margin-top:12px">${list.map(e => `<div class="it" onclick="App.exInfo('${e.id}')">${icoBox('dumbbell', S.painfulExercises.includes(e.id) ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${L.MUSCLES[e.primary].short}${e.secondary.length ? ' + ' + e.secondary.map(m => L.MUSCLES[m].short).join(', ') : ''}</div></div><span class="mu">${IC.right}</span></div>`).join('') || '<div class="empty">Nada encontrado.</div>'}</div>`;
+    return `<input class="search" placeholder="Buscar exercício" value="${esc(S.ui.libQ || '')}" onchange="App.libQ(this.value)">${chipsHTML('libg', groups, g, { on: 'libGroup' })}<div class="card list" style="margin-top:12px">${list.map(e => `<div class="it" onclick="App.exInfo('${e.id}')">${icoBox('dumbbell', S.painfulExercises.includes(e.id) ? 'bad' : 'gym')}<div class="grow"><div class="b">${esc(e.name)}</div><div class="mu sm">${L.MUSCLES[e.primary].short}</div></div></div>`).join('') || '<div class="empty">Nada encontrado.</div>'}</div>`;
   }
   function libGroup(v) { S.ui.libGroup = v; save(); render(); }
   function libQ(v) { S.ui.libQ = v; save(); render(); }
@@ -532,15 +557,14 @@
     const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(e.name + ' execução correta');
     const painful = S.painfulExercises.includes(id);
     openSheet(`<h2>${esc(e.name)}</h2>
-      <a class="btn full" href="${yt}" target="_blank" rel="noopener">▶ Ver vídeo demonstrativo</a>
-      <div class="grid2" style="margin-top:12px"><div class="kpi"><div class="l">Músculo principal</div><div class="b">${L.MUSCLES[e.primary].label}</div></div><div class="kpi"><div class="l">Secundários</div><div class="b sm">${e.secondary.map(m => L.MUSCLES[m].short).join(', ') || '—'}</div></div>
-      <div class="kpi"><div class="l">Séries × repetições</div><div class="b">${e.sets} × ${esc(e.reps)}</div></div><div class="kpi"><div class="l">Descanso</div><div class="b">${e.rest} s</div></div></div>
+      <a class="btn full" href="${yt}" target="_blank" rel="noopener">▶ Vídeo</a>
+      <div class="grid2" style="margin-top:12px"><div class="kpi"><div class="l">Principal</div><div class="b">${L.MUSCLES[e.primary].label}</div></div><div class="kpi"><div class="l">Secundários</div><div class="b sm">${e.secondary.map(m => L.MUSCLES[m].short).join(', ') || '—'}</div></div>
+      <div class="kpi"><div class="l">Séries × reps</div><div class="b">${e.sets} × ${esc(e.reps)}</div></div><div class="kpi"><div class="l">Descanso</div><div class="b">${e.rest} s</div></div></div>
       <div class="field"><label>Equipamento</label>${esc(e.equipment)}</div>
       <div class="field"><label>Execução</label>${esc(e.cues)}</div>
       <div class="field"><label>Erros comuns</label>${esc(e.mistakes)}</div>
-      <div class="field"><label>Exigência de preensão/punho</label>${['Baixa', 'Moderada', 'Alta'][e.elbow]}</div>
-      <h3>Seu histórico ${best ? `· melhor carga ${best} kg` : ''}</h3><div class="list">${hist.length ? hist.map(h => `<div class="it"><div class="grow"><div>${dm(h.date)}</div><div class="mu sm">${h.sets.map(s => `${s.kg || '—'}kg×${s.reps || '?'}${s.rir !== '' && s.rir !== undefined ? ' @' + s.rir : ''}`).join(' · ')}</div></div></div>`).join('') : '<div class="empty">Ainda sem registros.</div>'}</div>
-      <button class="btn ${painful ? '' : 'danger'} full" style="margin-top:12px" onclick="App.togglePainful('${id}')">${painful ? 'Desmarcar como doloroso' : 'Marcar como exercício que provoca dor'}</button>`);
+      <h3 style="margin-top:14px">Histórico${best ? ` · máx ${best} kg` : ''}</h3><div class="list">${hist.length ? hist.map(h => `<div class="it"><div class="grow"><div>${dm(h.date)}</div><div class="mu sm">${h.sets.map(s => `${s.kg || '—'}kg×${s.reps || '?'}${s.rir !== '' && s.rir !== undefined ? ' @' + s.rir : ''}`).join(' · ')}</div></div></div>`).join('') : '<div class="mu sm">—</div>'}</div>
+      <button class="btn ${painful ? '' : 'danger'} full" style="margin-top:12px" onclick="App.togglePainful('${id}')">${painful ? 'Liberar exercício' : 'Provoca dor'}</button>`);
   }
   function togglePainful(id) {
     const i = S.painfulExercises.indexOf(id);
@@ -569,7 +593,7 @@
     if (a.notes) body += `<p class="sm mu">${esc(a.notes)}</p>`;
     const load = E.activityLoad(a);
     const top = Object.entries(load).sort((x, y) => y[1] - x[1]).slice(0, 5);
-    if (top.length) body += `<h3>Impacto estimado</h3>${top.map(([m, v]) => `<div class="hbar"><span>${L.MUSCLES[m].short}</span><div class="t"><i style="width:${Math.min(100, v / L.MUSCLES[m].cap * 100)}%"></i></div><span class="xs mu">${v.toFixed(1)}</span></div>`).join('')}`;
+    if (top.length) body += `<h3 style="margin-top:12px">Impacto</h3>${top.map(([m, v]) => `<div class="hbar"><span>${L.MUSCLES[m].short}</span><div class="t"><i style="width:${Math.min(100, v / L.MUSCLES[m].cap * 100)}%"></i></div><span class="xs mu">${v.toFixed(1)}</span></div>`).join('')}`;
     body += `<div class="btns"><button class="btn" onclick="${a.type === 'gym' ? `App.editGym('${a.id}')` : `App.logForm('${a.type}',{editId:'${a.id}'})`}">Editar</button><button class="btn danger" onclick="App.deleteAct('${a.id}')">Excluir</button></div>`;
     openSheet(body);
   }
@@ -589,7 +613,7 @@
     const mode = S.ui.calMode || 'semana';
     const ref = S.ui.calRef || todayStr();
     const t = todayStr();
-    let html = `<div class="top row between"><h1>Calendário</h1><button class="btn sm pri" onclick="App.planForm('hyrox','${ref < t ? t : ref}')">${IC.plus} Agendar</button></div>
+    let html = `<div class="top row between"><h1>Calendário</h1><button class="btn sm pri" onclick="App.planForm('hyrox','${ref < t ? t : ref}')">Agendar</button></div>
       <div class="seg"><button class="${mode === 'semana' ? 'on' : ''}" onclick="App.calMode('semana')">Semana</button><button class="${mode === 'mes' ? 'on' : ''}" onclick="App.calMode('mes')">Mês</button></div>`;
     if (mode === 'semana') {
       const days = E.weekDays(ref);
@@ -607,11 +631,11 @@
         pills += pl.map(p => `<span class="pill plan k-${TYPE[p.type].k}">${p.type === 'disp' ? (Number(p.minutes) === 0 ? 'Indisponível' : p.minutes + ' min livres') : TYPE[p.type].l + (p.type === 'gym' && p.split ? ' ' + p.split : '')}${p.time ? ' ' + p.time : ''}</span>`).join('');
         if (pj && !done.length && !['hyrox', 'padel', 'feito'].includes(pj.rec.kind)) {
           const k = KIND[pj.rec.kind];
-          pills += `<span class="pill proj" style="${k.k === 'rest' ? 'color:var(--rest);border-color:var(--rest)' : ''}">Sugestão: ${E.summarizeDay(pj)}</span>`;
+          pills += `<span class="pill proj" style="${k.k === 'rest' ? 'color:var(--rest);border-color:var(--rest)' : ''}">${E.summarizeDay(pj)}</span>`;
         }
         html += `<div class="day${d === t ? ' today' : ''}" onclick="App.dayDetail('${d}')"><div class="dn"><div class="w">${WD[E.weekday(d)]}</div><div class="d">${E.parseYmd(d).getDate()}</div></div><div class="grow">${pills || '<span class="mu sm">—</span>'}</div></div>`;
       });
-      html += `</div><div class="legend"><span><i class="dot" style="--k:var(--gym)"></i>feito</span><span><i class="dot o" style="--k:var(--hyrox)"></i>agendado</span><span><i class="dot o" style="--k:var(--mu)"></i>sugestão do motor</span><span><i class="dot" style="--k:var(--rest)"></i>recuperação</span></div>`;
+      html += `</div><div class="legend"><span><i class="dot" style="--k:var(--gym)"></i>feito</span><span><i class="dot o" style="--k:var(--hyrox)"></i>agendado</span><span><i class="dot o" style="--k:var(--mu)"></i>sugerido</span></div>`;
     } else {
       const r = E.parseYmd(ref); const first = E.ymd(new Date(r.getFullYear(), r.getMonth(), 1));
       const start = E.weekStart(first); const mon = r.getMonth();
@@ -624,10 +648,10 @@
         html += `<div class="c${E.parseYmd(d).getMonth() !== mon ? ' out' : ''}${d === t ? ' today' : ''}" onclick="App.dayDetail('${d}')"><span>${E.parseYmd(d).getDate()}</span><div class="dots">${done.map(a => `<i class="dot k-${TYPE[a.type].k}"></i>`).join('')}${pl.map(p => `<i class="dot o k-${TYPE[p.type].k}"></i>`).join('')}</div></div>`;
       }
       const cr = E.hyroxCredits(S, ref < t ? ref : t);
-      html += `</div><div class="legend"><span><i class="dot k-gym"></i>Musculação</span><span><i class="dot k-hyrox"></i>HYROX</span><span><i class="dot k-padel"></i>Padel</span><span><i class="dot k-other"></i>Outra</span><span><i class="dot o k-hyrox"></i>agendado</span></div>
-        <div class="card row" style="margin-top:14px"><div class="ring" style="--p:${Math.max(0, cr.remaining) / cr.total * 100}"><span>${Math.max(0, cr.remaining)}</span></div><div><div class="b">Créditos HYROX do mês</div><div class="mu sm">${cr.used} usados · ${cr.planned} agendados · ${cr.afterPlanned} livres após agendamentos</div></div></div>`;
+      html += `</div><div class="legend"><span><i class="dot k-gym"></i>Musculação</span><span><i class="dot k-hyrox"></i>HYROX</span><span><i class="dot k-padel"></i>Padel</span></div>
+        <div class="card row" style="margin-top:14px"><div class="ring" style="--p:${Math.max(0, cr.remaining) / cr.total * 100}"><span>${Math.max(0, cr.remaining)}</span></div><div><div class="b">Créditos HYROX</div><div class="mu sm">${cr.used} usados · ${cr.planned} agendados</div></div></div>`;
     }
-    html += `<button class="btn ghost full" style="margin-top:12px" onclick="App.weekPlanSheet()">Ver plano da semana com explicações</button>`;
+    html += `<button class="btn ghost full" style="margin-top:12px" onclick="App.weekPlanSheet()">Plano da semana</button>`;
     return html;
   }
   function calMode(m) { S.ui.calMode = m; save(); render(); }
@@ -645,11 +669,11 @@
     if (d >= t && d <= E.weekDays(t)[6]) { const { ci } = ctx(); pj = E.projectWeek(S, t, ci, new Date()).find(p => p.date === d); }
     else if (d > t) pj = E.projectWeek(S, E.weekStart(d), null, E.at(E.weekStart(d), '08:00')).find(p => p.date === d);
     let html = `<h2>${cap(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2>`;
-    if (pj && pj.rec) html += `<div class="card tight k-${KIND[pj.rec.kind].k}"><span class="badge">${KIND[pj.rec.kind].l}</span><div class="b" style="margin-top:6px">${esc(pj.rec.title)}</div><ul class="mu sm" style="padding-left:18px;margin:6px 0 0">${pj.rec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${pj.rec.alerts.map(a => `<div class="alert">${esc(a)}</div>`).join('')}</div>`;
-    html += `<h3>Registrado</h3><div class="list">${done.length ? done.map(a => `<div class="it" onclick="App.actDetail('${a.id}')">${icoBox(TYPE[a.type].i, TYPE[a.type].k)}<div class="grow"><div class="b">${esc(actTitle(a))}</div><div class="mu sm">${actSub(a)}</div></div></div>`).join('') : '<div class="mu sm" style="padding:6px 0">Nada registrado.</div>'}</div>`;
-    html += `<h3 style="margin-top:14px">Agendado</h3><div class="list">${pl.length ? pl.map(p => `<div class="it">${icoBox(TYPE[p.type].i, TYPE[p.type].k)}<div class="grow"><div class="b">${p.type === 'disp' ? (Number(p.minutes) === 0 ? 'Indisponível' : p.minutes + ' min disponíveis') : TYPE[p.type].l + (p.split ? ' ' + p.split : '')}${p.doneId ? ' ✓' : ''}</div><div class="mu sm">${p.time || ''} ${esc(p.note || '')}</div></div>${!p.doneId && p.type !== 'disp' && d <= t ? `<button class="btn sm pri" onclick="App.logFromPlan('${p.id}')">Registrar</button>` : ''}<button class="btn sm ghost" onclick="App.planForm('${p.type}','${d}','${p.id}')">Editar</button></div>`).join('') : '<div class="mu sm" style="padding:6px 0">Nada agendado.</div>'}</div>`;
-    if (d >= t) html += `<div class="grid2" style="margin-top:14px"><button class="btn sm" onclick="App.planForm('hyrox','${d}')">+ HYROX</button><button class="btn sm" onclick="App.planForm('padel','${d}')">+ Padel</button><button class="btn sm" onclick="App.planForm('gym','${d}')">Fixar musculação</button><button class="btn sm" onclick="App.planForm('disp','${d}')">Disponibilidade</button></div>`;
-    if (d <= t) html += `<button class="btn pri full" style="margin-top:10px" onclick="App.quickAdd('${d}')">Registrar atividade neste dia</button>`;
+    if (pj && pj.rec) html += `<div class="card tight k-${KIND[pj.rec.kind].k}"><span class="badge">${KIND[pj.rec.kind].l}</span><div class="b" style="margin-top:6px">${esc(pj.rec.title)}</div><details class="why"><summary>Por quê?</summary><ul>${pj.rec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>${pj.rec.alerts.map(a => `<div class="alert">${esc(a)}</div>`).join('')}</div>`;
+    html += `<h3>Registrado</h3><div class="list">${done.length ? done.map(a => `<div class="it" onclick="App.actDetail('${a.id}')">${icoBox(TYPE[a.type].i, TYPE[a.type].k)}<div class="grow"><div class="b">${esc(actTitle(a))}</div><div class="mu sm">${actSub(a)}</div></div></div>`).join('') : '<div class="mu sm" style="padding:6px 0">—</div>'}</div>`;
+    html += `<h3 style="margin-top:14px">Agendado</h3><div class="list">${pl.length ? pl.map(p => `<div class="it">${icoBox(TYPE[p.type].i, TYPE[p.type].k)}<div class="grow"><div class="b">${p.type === 'disp' ? (Number(p.minutes) === 0 ? 'Indisponível' : p.minutes + ' min disponíveis') : TYPE[p.type].l + (p.split ? ' ' + p.split : '')}${p.doneId ? ' ✓' : ''}</div><div class="mu sm">${p.time || ''} ${esc(p.note || '')}</div></div>${!p.doneId && p.type !== 'disp' && d <= t ? `<button class="btn sm pri" onclick="App.logFromPlan('${p.id}')">Registrar</button>` : ''}<button class="btn sm ghost" onclick="App.planForm('${p.type}','${d}','${p.id}')">Editar</button></div>`).join('') : '<div class="mu sm" style="padding:6px 0">—</div>'}</div>`;
+    if (d >= t) html += `<div class="grid2" style="margin-top:14px"><button class="btn sm" onclick="App.planForm('hyrox','${d}')">+ HYROX</button><button class="btn sm" onclick="App.planForm('padel','${d}')">+ Padel</button><button class="btn sm" onclick="App.planForm('gym','${d}')">+ Musculação</button><button class="btn sm" onclick="App.planForm('disp','${d}')">Disponibilidade</button></div>`;
+    if (d <= t) html += `<button class="btn pri full" style="margin-top:10px" onclick="App.quickAdd('${d}')">Registrar atividade</button>`;
     openSheet(html);
   }
   function planForm(type, date, editId) {
@@ -664,10 +688,10 @@
   }
   function planExtra(tp, p) {
     if (tp === 'padel') return `<div class="field"><label>Duração prevista (min)</label>${chipsHTML('pmin', [[60, '60'], [90, '90'], [120, '120']], p ? p.minutes || 90 : 90)}</div>`;
-    if (tp === 'gym') return `<div class="field"><label>Divisão</label>${chipsHTML('psplit', [['', 'Automática'], ['A', 'A'], ['B', 'B'], ['C', 'C']], p ? p.split || '' : '')}</div><p class="mu xs">Fixar a musculação faz o motor priorizar este dia; ele ainda pode sugerir versão reduzida conforme a recuperação.</p>`;
+    if (tp === 'gym') return `<div class="field"><label>Divisão</label>${chipsHTML('psplit', [['', 'Automática'], ['A', 'A'], ['B', 'B'], ['C', 'C']], p ? p.split || '' : '')}</div>`;
     if (tp === 'disp') return `<div class="field"><label>Tempo disponível</label>${chipsHTML('pmin', [[0, 'Indisponível'], [30, '30 min'], [45, '45'], [60, '60'], [90, '90']], p ? p.minutes : 0)}</div>`;
     const cr = E.hyroxCredits(S, todayStr());
-    return `<p class="mu sm">Créditos: ${cr.remaining} restantes, ${cr.planned} já agendado(s) neste mês.</p>`;
+    return `<p class="mu sm">${cr.remaining} créditos · ${cr.planned} agendados</p>`;
   }
   function planTypeSwitch(v) { $('#pextra').innerHTML = planExtra(v, null); const b = $('#sheetBody .btn.pri'); b.setAttribute('onclick', `App.savePlan('${v}','')`); }
   function savePlan(type, editId) {
@@ -691,11 +715,11 @@
   }
   function weekPlanSheet() {
     const { proj, t } = ctx();
-    openSheet(`<h2>Plano da semana</h2><p class="mu sm">Recalculado a cada registro. Dias futuros assumem que você seguirá as sugestões anteriores; o check-in do dia ajusta a recomendação final.</p>` +
+    openSheet(`<h2>Plano da semana</h2>` +
       proj.map(p => {
         if (p.past) return `<div class="card tight"><div class="b">${WD[E.weekday(p.date)]} ${dm(p.date)}</div><div class="mu sm">${p.done.length ? p.done.map(actTitle).join(', ') : 'Sem atividade'}</div></div>`;
         const k = KIND[p.rec.kind];
-        return `<div class="card tight k-${k.k}"><div class="row between"><div class="b">${WD[E.weekday(p.date)]} ${dm(p.date)}${p.date === t ? ' · hoje' : ''}</div><span class="badge">${k.l}</span></div><div style="margin-top:4px">${esc(p.rec.title)}</div><ul class="mu xs" style="padding-left:16px;margin:6px 0 0">${p.rec.reasons.slice(0, 4).map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+        return `<div class="card tight k-${k.k}"><div class="row between"><div class="b">${WD[E.weekday(p.date)]} ${dm(p.date)}${p.date === t ? ' · hoje' : ''}</div><span class="badge">${k.l}</span></div><div style="margin-top:4px">${esc(p.rec.title)}</div><details class="why"><summary>Por quê?</summary><ul>${p.rec.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details></div>`;
       }).join(''));
   }
 
@@ -720,7 +744,7 @@
   }
   function svgLine(pts, color, h, maxY) {
     h = h || 140; const w = 320, pb = 18, pt = 10, pl = 26;
-    if (!pts.length) return '<div class="empty">Sem dados no período.</div>';
+    if (!pts.length) return '<div class="empty">Sem dados</div>';
     const ys = pts.map(p => p.y);
     const max = maxY !== undefined ? maxY : Math.max(...ys) * 1.05, min = maxY !== undefined ? 0 : Math.min(...ys) * .95;
     const X = i => pl + (pts.length === 1 ? (w - pl) / 2 : i * (w - pl - 8) / (pts.length - 1));
@@ -750,28 +774,28 @@
     let html = `<div class="top"><h1>Evolução</h1></div>
       ${chipsHTML('evw', [[4, '4 sem'], [8, '8 sem'], [12, '12 sem'], [26, '6 meses'], [52, '1 ano']], weeks, { on: 'evoWeeks' })}
       <div class="row between" style="margin:10px 0 12px"><button class="btn sm ghost" onclick="App.evoOff(1)">${IC.left.replace('<svg', '<svg width="18" height="18"')} anterior</button><span class="mu sm">${dm(from)} – ${dm(to)}</span><button class="btn sm ghost" ${off ? '' : 'disabled style="opacity:.3"'} onclick="App.evoOff(-1)">próximo ${IC.right.replace('<svg', '<svg width="18" height="18"')}</button></div>
-      <div class="kpis"><div class="kpi"><div class="v">${wkNow.gym}/${tgtG}</div><div class="l">musculação nesta semana</div></div><div class="kpi"><div class="v">${wkNow.hyrox}/${tgtH}</div><div class="l">HYROX nesta semana</div></div>
-      <div class="kpi"><div class="v">${monthActs.length}</div><div class="l">atividades neste mês</div></div><div class="kpi"><div class="v">${consist === null ? '—' : consist + '%'}</div><div class="l">semanas com meta de musculação (período)</div></div>
-      <div class="kpi"><div class="v">${totalSets}</div><div class="l">séries de musculação (período)</div></div><div class="kpi"><div class="v">${ws.reduce((s, w) => s + w.padel, 0)}</div><div class="l">partidas de padel (período)</div></div></div>`;
-    html += `<div class="card"><h3>Frequência semanal</h3>${svgBars(ws.map(w => Object.assign({ label: dm(w.start) }, w)), ['gym', 'hyrox', 'padel', 'other'], ['var(--gym)', 'var(--hyrox)', 'var(--padel)', 'var(--mu)'])}<div class="legend"><span><i class="dot k-gym"></i>Musculação</span><span><i class="dot k-hyrox"></i>HYROX</span><span><i class="dot k-padel"></i>Padel</span><span><i class="dot" style="--k:var(--mu)"></i>Outras</span></div></div>`;
-    html += `<div class="card"><h3>Volume de treinamento (séries/semana)</h3>${svgLine(ws.map(w => ({ label: dm(w.start), y: w.sets })), 'var(--gym)', 130)}</div>`;
+      <div class="kpis"><div class="kpi"><div class="v">${wkNow.gym}/${tgtG}</div><div class="l">Musculação na semana</div></div><div class="kpi"><div class="v">${wkNow.hyrox}/${tgtH}</div><div class="l">HYROX na semana</div></div>
+      <div class="kpi"><div class="v">${monthActs.length}</div><div class="l">Atividades no mês</div></div><div class="kpi"><div class="v">${consist === null ? '—' : consist + '%'}</div><div class="l">Consistência</div></div>
+</div>`;
+    html += `<div class="card"><h3>Frequência</h3>${svgBars(ws.map(w => Object.assign({ label: dm(w.start) }, w)), ['gym', 'hyrox', 'padel', 'other'], ['var(--gym)', 'var(--hyrox)', 'var(--padel)', 'var(--mu)'])}<div class="legend"><span><i class="dot k-gym"></i>Musculação</span><span><i class="dot k-hyrox"></i>HYROX</span><span><i class="dot k-padel"></i>Padel</span><span><i class="dot" style="--k:var(--mu)"></i>Outras</span></div></div>`;
+    html += `<div class="card"><h3>Séries por semana · ${totalSets}</h3>${svgLine(ws.map(w => ({ label: dm(w.start), y: w.sets })), 'var(--gym)', 130)}</div>`;
     const sm = E.setsByMuscle(S, from, to);
     const maxS = Math.max(1, ...Object.values(sm));
-    html += `<div class="card"><h3>Séries por grupo muscular</h3><p class="mu xs">Séries concluídas em que o grupo é o músculo principal · média semanal entre parênteses</p>${MORDER.map(m => `<div class="hbar"><span>${L.MUSCLES[m].short}</span><div class="t"><i style="width:${sm[m] / maxS * 100}%"></i></div><span class="xs">${sm[m]} <span class="mu">(${(sm[m] / weeks).toFixed(1)})</span></span></div>`).join('')}</div>`;
+    html += `<div class="card"><h3>Séries por músculo</h3>${MORDER.map(m => `<div class="hbar"><span>${L.MUSCLES[m].short}</span><div class="t"><i style="width:${sm[m] / maxS * 100}%"></i></div><span class="xs">${sm[m]}</span></div>`).join('')}</div>`;
     const exWith = L.EXERCISES.filter(e => E.exerciseHistory(S, e.id).length);
     const exSel = S.ui.evoEx && exWith.some(e => e.id === S.ui.evoEx) ? S.ui.evoEx : exWith[0] && exWith[0].id;
-    html += `<div class="card"><h3>Evolução de cargas</h3>`;
+    html += `<div class="card"><h3>Cargas</h3>`;
     if (exSel) {
       const ser = E.e1rmSeries(S, exSel).filter(x => x.date >= from && x.date <= to);
       html += `<select onchange="App.evoEx(this.value)">${exWith.map(e => `<option value="${e.id}"${e.id === exSel ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
-        ${svgLine(ser.map(x => ({ label: dm(x.date), y: Math.round(x.e1rm * 10) / 10 })), 'var(--padel)', 140)}<p class="mu xs">1RM estimado (Epley). Maior carga no período: ${ser.length ? Math.max(...ser.map(x => x.top)) + ' kg' : '—'}.</p>`;
-    } else html += '<div class="empty">Registre treinos para ver a evolução.</div>';
+        ${svgLine(ser.map(x => ({ label: dm(x.date), y: Math.round(x.e1rm * 10) / 10 })), 'var(--padel)', 140)}<p class="mu xs">1RM estimado · máx ${ser.length ? Math.max(...ser.map(x => x.top)) + ' kg' : '—'}</p>`;
+    } else html += '<div class="empty">Sem dados</div>';
     html += '</div>';
     const months = [];
     for (let i = 5; i >= 0; i--) { const r = E.parseYmd(t); const d = new Date(r.getFullYear(), r.getMonth() - i, 1); const k = E.ymd(d).slice(0, 7); months.push({ label: d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), hyrox: S.activities.filter(a => a.type === 'hyrox' && a.date.slice(0, 7) === k).length, padel: S.activities.filter(a => a.type === 'padel' && a.date.slice(0, 7) === k).length }); }
-    html += `<div class="card"><h3>HYROX e padel por mês</h3>${svgBars(months, ['hyrox', 'padel'], ['var(--hyrox)', 'var(--padel)'], 120)}<div class="legend"><span><i class="dot k-hyrox"></i>HYROX (créditos: ${S.profile.hyroxCredits}/mês)</span><span><i class="dot k-padel"></i>Padel</span></div></div>`;
+    html += `<div class="card"><h3>HYROX e padel</h3>${svgBars(months, ['hyrox', 'padel'], ['var(--hyrox)', 'var(--padel)'], 120)}<div class="legend"><span><i class="dot k-hyrox"></i>HYROX</span><span><i class="dot k-padel"></i>Padel</span></div></div>`;
     const el = S.elbowLog.filter(e => e.date >= from && e.date <= to).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
-    html += `<div class="card"><h3>Desconforto no cotovelo</h3>${svgLine(el.map(e => ({ label: dm(e.date), y: Number(e.pain) })), 'var(--bad)', 120, 10)}<button class="btn sm ghost full" style="margin-top:8px" onclick="App.elbowSheet()">Abrir acompanhamento do cotovelo</button></div>`;
+    html += `<div class="card"><h3>Cotovelo</h3>${svgLine(el.map(e => ({ label: dm(e.date), y: Number(e.pain) })), 'var(--bad)', 120, 10)}<button class="btn sm ghost full" style="margin-top:8px" onclick="App.elbowSheet()">Detalhes</button></div>`;
     return html;
   }
   function evoWeeks(v) { S.ui.evoWeeks = +v; S.ui.evoOff = 0; save(); render(); }
@@ -787,16 +811,16 @@
     const prevDone = S.preventiveLog[t] || [];
     const cls = { ok: 'ok', 'atenção': 'parcial', alto: 'fadigado', severo: 'fadigado', 'sem dados': 'ok' }[st.level];
     const lbl = { padel: 'Padel', gym: 'Musculação', hyrox: 'HYROX' };
-    openSheet(`<h2>Cotovelo direito</h2><p class="mu xs">Acompanhamento de sintomas. O app não diagnostica lesões nem prescreve tratamento; exercícios preventivos aqui devem ser os aprovados pelo seu fisioterapeuta ou médico.</p>
-      <div class="kpis"><div class="kpi"><div class="v st-${cls}">${st.current === null ? '—' : st.current + '/10'}</div><div class="l">nível atual · ${st.level}</div></div><div class="kpi"><div class="v">${st.prevAvg === null ? '—' : st.prevAvg.toFixed(1)}</div><div class="l">média dos 10 dias anteriores</div></div></div>
-      ${st.worsening ? '<div class="alert">Tendência de piora. Recomenda-se avaliação com fisioterapeuta ou médico.</div>' : ''}${st.current >= 7 ? '<div class="alert">Desconforto forte: evite atividades que provoquem dor e procure avaliação profissional.</div>' : ''}
-      <h3>Registrar sintoma</h3><div class="field">${rangeHTML('pain', 0, 10, 3)}</div>
-      <div class="field"><label>Contexto</label>${chipsHTML('ctx', [['Padel', 'Padel'], ['Musculação', 'Musculação'], ['HYROX', 'HYROX'], ['Dia a dia', 'Dia a dia'], ['Ao acordar', 'Ao acordar']], 'Dia a dia')}</div>
-      <input name="enotes" placeholder="Observações (ex.: dor ao segurar a raquete)"><button class="btn pri full" style="margin-top:10px" onclick="App.saveElbow()">Salvar registro</button>
-      <h3 style="margin-top:18px">Atividades associadas</h3><p class="mu xs">Maior dor registrada até 36 h após cada tipo de atividade.</p>${assoc.length ? assoc.map(a => `<div class="hbar"><span>${lbl[a.type] || (L.OTHER_TYPES[a.type] || {}).label || a.type}</span><div class="t"><i style="width:${a.avg * 10}%;background:var(--bad)"></i></div><span class="xs">${a.avg.toFixed(1)} <span class="mu">(${a.n})</span></span></div>`).join('') : '<div class="mu sm">Dados insuficientes.</div>'}
-      <h3 style="margin-top:18px">Exercícios preventivos aprovados</h3><div class="list">${S.preventive.length ? S.preventive.map(p => `<div class="it"><button class="chk${prevDone.includes(p.id) ? ' on' : ''}" onclick="App.togglePrev('${p.id}')">${IC.check.replace('<svg', '<svg width="18" height="18"')}</button><div class="grow"><div class="b">${esc(p.name)}</div><div class="mu sm">${esc(p.dose)}${p.by ? ' · aprovado por ' + esc(p.by) : ''}</div>${p.notes ? `<div class="xs mu">${esc(p.notes)}</div>` : ''}</div><button class="btn sm ghost" onclick="App.delPrev('${p.id}')">×</button></div>`).join('') : '<div class="mu sm">Nenhum cadastrado. Adicione apenas exercícios orientados pelo seu profissional.</div>'}</div>
-      <details class="why"><summary>+ Adicionar exercício preventivo</summary><div class="col" style="margin-top:8px"><input name="pname" placeholder="Nome do exercício"><input name="pdose" placeholder="Prescrição (ex.: 3×15, 1x/dia)"><input name="pby" placeholder="Profissional que aprovou"><input name="pnotes" placeholder="Observações"><button class="btn full" onclick="App.addPrev()">Adicionar</button></div></details>
-      <h3 style="margin-top:18px">Histórico</h3><div class="list">${logs.slice(0, 20).map(e => `<div class="it"><div class="grow"><div><b class="st-${e.pain >= 5 ? 'fadigado' : e.pain >= 3 ? 'parcial' : 'ok'}">${e.pain}/10</b> · ${esc(e.context || '')}</div><div class="mu sm">${dm(e.date)} ${e.time || ''} ${esc(e.notes || '')}</div></div>${e.actId ? '' : `<button class="btn sm ghost" onclick="App.delElbow('${e.id}')">×</button>`}</div>`).join('') || '<div class="mu sm">Sem registros.</div>'}</div>`);
+    openSheet(`<h2>Cotovelo direito</h2>
+      <div class="kpis"><div class="kpi"><div class="v st-${cls}">${st.current === null ? '—' : st.current + '/10'}</div><div class="l">hoje</div></div><div class="kpi"><div class="v">${st.prevAvg === null ? '—' : st.prevAvg.toFixed(1)}</div><div class="l">média 10 dias</div></div></div>
+      ${st.worsening ? '<div class="alert">Piorando — procure fisioterapeuta ou médico.</div>' : ''}${st.current >= 7 ? '<div class="alert">Dor forte — evite o que provoca dor e procure avaliação.</div>' : ''}
+      <h3>Registrar</h3><div class="field">${rangeHTML('pain', 0, 10, 3)}</div>
+      <div class="field">${chipsHTML('ctx', [['Padel', 'Padel'], ['Musculação', 'Musculação'], ['HYROX', 'HYROX'], ['Dia a dia', 'Dia a dia'], ['Ao acordar', 'Ao acordar']], 'Dia a dia')}</div>
+      <input name="enotes" placeholder="Nota"><button class="btn pri full" style="margin-top:10px" onclick="App.saveElbow()">Salvar</button>
+      <h3 style="margin-top:18px">Dor após cada atividade</h3>${assoc.length ? assoc.map(a => `<div class="hbar"><span>${lbl[a.type] || (L.OTHER_TYPES[a.type] || {}).label || a.type}</span><div class="t"><i style="width:${a.avg * 10}%;background:var(--bad)"></i></div><span class="xs">${a.avg.toFixed(1)} <span class="mu">(${a.n})</span></span></div>`).join('') : '<div class="mu sm">—</div>'}
+      <h3 style="margin-top:18px">Preventivos (aprovados pelo fisio)</h3><div class="list">${S.preventive.length ? S.preventive.map(p => `<div class="it"><button class="chk${prevDone.includes(p.id) ? ' on' : ''}" onclick="App.togglePrev('${p.id}')">${IC.check.replace('<svg', '<svg width="18" height="18"')}</button><div class="grow"><div class="b">${esc(p.name)}</div><div class="mu sm">${esc(p.dose)}${p.by ? ' · aprovado por ' + esc(p.by) : ''}</div>${p.notes ? `<div class="xs mu">${esc(p.notes)}</div>` : ''}</div><button class="btn sm ghost" onclick="App.delPrev('${p.id}')">×</button></div>`).join('') : '<div class="mu sm">—</div>'}</div>
+      <details class="why"><summary>+ Adicionar</summary><div class="col" style="margin-top:8px"><input name="pname" placeholder="Exercício"><input name="pdose" placeholder="Prescrição (ex.: 3×15)"><input name="pby" placeholder="Aprovado por"><input name="pnotes" placeholder="Nota"><button class="btn full" onclick="App.addPrev()">Adicionar</button></div></details>
+      <h3 style="margin-top:18px">Histórico</h3><div class="list">${logs.slice(0, 20).map(e => `<div class="it"><div class="grow"><div><b class="st-${e.pain >= 5 ? 'fadigado' : e.pain >= 3 ? 'parcial' : 'ok'}">${e.pain}/10</b> · ${esc(e.context || '')}</div><div class="mu sm">${dm(e.date)} ${e.time || ''} ${esc(e.notes || '')}</div></div>${e.actId ? '' : `<button class="btn sm ghost" onclick="App.delElbow('${e.id}')">×</button>`}</div>`).join('') || '<div class="mu sm">—</div>'}</div>`);
   }
   function saveElbow() {
     const pain = +fv('pain');
@@ -828,24 +852,23 @@
         <div class="field"><label>Tempo padrão por treino</label>${chipsHTML('defmin', [[45, '45 min'], [60, '60'], [75, '75'], [90, '90']], p.defaultMinutes, { on: 'setDefMin' })}</div>
         <div class="field"><label>Dias de descanso fixo</label>${chipsHTML('rest', [1, 2, 3, 4, 5, 6, 0].map(d => [d, WD[d]]), p.restDays, { multi: 1, on: 'setRest' })}</div></div>
       <div class="card"><h2>Saúde e prevenção</h2><div class="list">
-        <div class="it" onclick="App.elbowSheet()">${icoBox('elbow', 'bad')}<div class="grow"><div class="b">Cotovelo direito</div><div class="mu sm">Sintomas, evolução, exercícios preventivos aprovados</div></div><span class="mu">${IC.right}</span></div>
-        <div class="it" onclick="App.blockedSheet()">${icoBox('alert', 'hyrox')}<div class="grow"><div class="b">Exercícios bloqueados e trocas</div><div class="mu sm">${S.painfulExercises.length} marcados como dolorosos · ${Object.keys(S.swapPrefs).length} trocas salvas</div></div><span class="mu">${IC.right}</span></div></div></div>
-      <div class="card"><h2>Lembretes e notificações</h2>
-        <label class="row between field"><span>Abrir check-in automaticamente ao abrir o app</span><input type="checkbox" style="width:auto" ${S.settings.checkinReminder ? 'checked' : ''} onchange="App.setS('checkinReminder',this.checked)"></label>
-        <div class="field"><label>Alarme antes das atividades (agenda exportada)</label>${chipsHTML('alarm', [[0, 'Sem alarme'], [15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']], S.settings.alarmMinutes, { on: 'setAlarm' })}</div>
-        <button class="btn full" onclick="App.exportICS()">${IC.cal} Exportar agenda para o Calendário do iPhone</button>
-        <p class="mu xs">O Calendário do iOS dispara os alertas. Exporte de novo quando o plano mudar.</p></div>
+        <div class="it" onclick="App.elbowSheet()">${icoBox('elbow', 'bad')}<div class="grow"><div class="b">Cotovelo direito</div></div><span class="mu">${IC.right}</span></div>
+        <div class="it" onclick="App.blockedSheet()">${icoBox('alert', 'hyrox')}<div class="grow"><div class="b">Bloqueios e trocas</div><div class="mu sm">${S.painfulExercises.length} bloqueados · ${Object.keys(S.swapPrefs).length} trocas</div></div><span class="mu">${IC.right}</span></div></div></div>
+      <div class="card"><h2>Lembretes</h2>
+        <label class="row between field"><span>Check-in automático</span><input type="checkbox" style="width:auto" ${S.settings.checkinReminder ? 'checked' : ''} onchange="App.setS('checkinReminder',this.checked)"></label>
+        <div class="field"><label>Alarme antes das atividades</label>${chipsHTML('alarm', [[0, 'Sem alarme'], [15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']], S.settings.alarmMinutes, { on: 'setAlarm' })}</div>
+        <button class="btn full" onclick="App.exportICS()">Exportar para o Calendário</button></div>
       <div class="card"><h2>Aparência</h2>${chipsHTML('theme', [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Automático']], S.settings.theme, { on: 'setTheme' })}</div>
-      <div class="card"><h2>Dados</h2><p class="mu sm">${S.activities.length} atividades · ${Object.keys(S.checkins).length} check-ins · salvos neste aparelho.</p>
-        <div class="col"><button class="btn" onclick="App.exportData()">Exportar backup (.json)</button><button class="btn" onclick="App.copyData()">Copiar backup (texto)</button><button class="btn" onclick="document.getElementById('imp').click()">Restaurar backup</button><input type="file" id="imp" accept="application/json,.json,text/plain" style="display:none" onchange="App.importData(this)"><button class="btn danger" onclick="App.resetAll()">Apagar todos os dados</button></div></div>
-      <div class="card"><h2>Como as decisões são tomadas</h2><details class="why"><summary>Ver regras do motor</summary><ul>
+      <div class="card"><h2>Dados</h2><p class="mu sm">${S.activities.length} atividades</p>
+        <div class="col"><button class="btn" onclick="App.copyData()">Copiar backup</button><button class="btn" onclick="App.exportData()">Exportar arquivo</button><button class="btn" onclick="document.getElementById('imp').click()">Restaurar</button><input type="file" id="imp" accept="application/json,.json,text/plain" style="display:none" onchange="App.importData(this)"><button class="btn danger" onclick="App.resetAll()">Apagar todos os dados</button></div></div>
+      <div class="card"><details class="why"><summary class="b" style="color:var(--tx)">Como o app decide</summary><ul>
         <li>Prioridade: segurança → recuperação → consistência → músculo → condicionamento → flexibilidade.</li>
         <li>Recuperação por grupo muscular = carga residual de cada atividade (séries × proximidade da falha; HYROX e padel por estações, duração e RPE), com decaimento exponencial de 22–32 h conforme o músculo. Sono ruim desacelera; dor relatada limita o percentual.</li>
         <li>Check-in: sono ≤ ruim, disposição baixa, cansaço alto, dor forte, 3+ dias seguidos e atividade intensa ontem são sinais. 3+ sinais → descanso; 2 → recuperação; 1 → treino reduzido. Nenhuma pontuação isolada autoriza o treino.</li>
         <li>Divisão escolhida pela recuperação média dos músculos principais (≥78% e mínimo ≥60% → completo; ≥60% → reduzido; abaixo → atividade leve), evitando pernas na véspera de HYROX.</li>
         <li>Cotovelo: ≥3/10 remove exercícios de alta exigência de preensão; ≥5 remove também os moderados; ≥7 ou piora em 3 registros seguidos → alerta para avaliação profissional. Exercícios marcados com dor nunca são recomendados.</li>
         <li>Meta semanal atingida → nada de sessões extras; sessões perdidas não são compensadas. Uma sessão de musculação por dia, sem somar com HYROX/padel.</li></ul></details></div>
-      <p class="mu xs" style="text-align:center">Treino IA · v1.0 · dados apenas neste aparelho</p>`;
+      <p class="mu xs" style="text-align:center">Treino IA · v1.1</p>`;
   }
   function setP(k, v, num) { withRecalc(() => { S.profile[k] = num ? Number(v) : v; }, 'Perfil atualizado.'); }
   function stepP(k, d, min, max) { withRecalc(() => { S.profile[k] = Math.max(min, Math.min(max, (Number(S.profile[k]) || 0) + d)); }, 'Programação atualizada.'); }
@@ -861,7 +884,7 @@
     const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = light ? '#F3F4F7' : '#0A0C0F';
   }
   function blockedSheet() {
-    openSheet(`<h2>Exercícios bloqueados</h2><div class="list">${S.painfulExercises.map(id => `<div class="it"><div class="grow">${esc(L.EX[id] ? L.EX[id].name : id)}</div><button class="btn sm" onclick="App.unblock('${id}')">Liberar</button></div>`).join('') || '<div class="mu sm">Nenhum.</div>'}</div>
+    openSheet(`<h2>Bloqueados</h2><div class="list">${S.painfulExercises.map(id => `<div class="it"><div class="grow">${esc(L.EX[id] ? L.EX[id].name : id)}</div><button class="btn sm" onclick="App.unblock('${id}')">Liberar</button></div>`).join('') || '<div class="mu sm">Nenhum.</div>'}</div>
       <h3 style="margin-top:16px">Trocas salvas</h3><div class="list">${Object.entries(S.swapPrefs).map(([a, b]) => `<div class="it"><div class="grow sm">${esc(L.EX[a].name)} → <b>${esc(L.EX[b].name)}</b></div><button class="btn sm" onclick="App.unswap('${a}')">Desfazer</button></div>`).join('') || '<div class="mu sm">Nenhuma.</div>'}</div>`);
   }
   function unblock(id) { S.painfulExercises = S.painfulExercises.filter(x => x !== id); save(); blockedSheet(); render(); }

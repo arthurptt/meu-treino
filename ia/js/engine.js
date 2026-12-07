@@ -158,21 +158,21 @@
   function loadSuggestion(state, exId, mode) {
     const def = L.EX[exId];
     const hist = exerciseHistory(state, exId);
-    if (!hist.length) return { kg: null, text: 'Primeira vez: escolha uma carga em que sobrem 2 repetições na reserva.' };
+    if (!hist.length) return { kg: null, text: 'Sem histórico · deixe 2 reps na reserva' };
     const last = hist[0];
     const top = Math.max(...last.sets.map(s => Number(s.kg) || 0));
     const topRange = Number(String(def.reps).split('-')[1]) || Number(String(def.reps).split('-')[0]) || 12;
     const atTop = last.sets.filter(s => (Number(s.kg) || 0) === top);
     const allHit = atTop.length && atTop.every(s => Number(s.reps) >= topRange);
     const noFail = atTop.every(s => s.rir === undefined || s.rir === '' || Number(s.rir) >= 1);
-    const lastTxt = `Última (${last.date.split('-').reverse().slice(0, 2).join('/')}): ${top || '—'} kg × ${last.sets.map(s => s.reps || '?').join(', ')}`;
+    const lastTxt = `Última: ${top || '—'} kg × ${last.sets.map(s => s.reps || '?').join(', ')}`;
     if (!top) return { kg: null, text: lastTxt };
-    if (mode === 'reduzido') return { kg: top, text: `${lastTxt}. Hoje: mantenha ${top} kg, foco em técnica.` };
+    if (mode === 'reduzido') return { kg: top, text: `${lastTxt} → manter` };
     if (allHit && noFail) {
       const inc = top >= 40 ? 2.5 : top >= 12 ? 2 : 1;
-      return { kg: +(top + inc).toFixed(1), text: `${lastTxt}. Bateu o topo da faixa → tente ${+(top + inc).toFixed(1)} kg.` };
+      return { kg: +(top + inc).toFixed(1), text: `${lastTxt} → ${+(top + inc).toFixed(1)} kg` };
     }
-    return { kg: top, text: `${lastTxt}. Mantenha ${top} kg e busque +1 repetição.` };
+    return { kg: top, text: `${lastTxt} → +1 rep` };
   }
 
   // ---------- Montagem do treino ----------
@@ -200,14 +200,14 @@
       const pref = prefs[slot[0]];
       if (pref && !blocked.has(pref) && !chosen.some(c => c.exId === pref)) pick = pref;
       if (!pick) pick = slot.find(id => !blocked.has(id) && !chosen.some(c => c.exId === id));
-      if (!pick) { notes.push(`Posição "${L.EX[slot[0]].name}" sem alternativa segura hoje — omitida.`); continue; }
-      if (pick !== slot[0] && blocked.has(slot[0])) notes.push(`${L.EX[slot[0]].name} trocado por ${L.EX[pick].name} (menor exigência de preensão/punho ou marcado como doloroso).`);
+      if (!pick) { notes.push(`${L.EX[slot[0]].name}: sem alternativa segura hoje`); continue; }
+      if (pick !== slot[0] && blocked.has(slot[0])) notes.push(`${L.EX[slot[0]].name} → ${L.EX[pick].name} (cotovelo/dor)`);
       const def = L.EX[pick];
       let sets = def.sets;
       let why = '';
       if (mode === 'reduzido') { sets = Math.max(2, sets - 1); }
       const r = rec[def.primary];
-      if (r && r.status === 'parcial' && mode !== 'reduzido') { sets = Math.max(2, sets - 1); why = `${M[def.primary].short} parcialmente recuperado (${r.pct}%) → −1 série`; }
+      if (r && r.status === 'parcial' && mode !== 'reduzido') { sets = Math.max(2, sets - 1); why = `−1 série (${M[def.primary].short} ${r.pct}%)`; }
       const sug = loadSuggestion(state, pick, mode);
       chosen.push({ exId: pick, sets, reps: def.reps, rest: def.rest, rir: mode === 'reduzido' ? '2–3' : '1–2', suggestionKg: sug.kg, suggestion: sug.text, why });
     }
