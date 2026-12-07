@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Treino IA</title>
+<meta name="claude:search" content="Aplicativo de personal trainer para iPhone que combina musculação, HYROX e padel. Faz check-in diário, calcula a recuperação de cada grupo muscular e recomenda o treino do dia, com calendário adaptativo, registro de séries e gráficos de evolução. Interface escura, estilo app premium de fitness.">
+<meta name="theme-color" content="#0A0C0F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Treino IA">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main id="app"></main>
+<nav class="tabs" id="tabs"></nav>
+<button class="fab" id="fab" aria-label="Registrar atividade não programada" onclick="App.quickAdd()"></button>
+<section id="session"></section>
+<div class="restbar" id="restbar"></div>
+<div class="sheet-wrap" id="sheet"><div class="sheet-bg" onclick="App.closeSheet()"></div><div class="sheet" id="sheetBody"></div></div>
+<div class="toast" id="toast"></div>
+<script src="js/library.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
