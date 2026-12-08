@@ -104,7 +104,11 @@ nav.tabs button.on{color:var(--tx)}
 .sh-top{position:sticky;top:0;z-index:3;background:var(--s1);margin:0 -18px 6px;padding:10px 12px 4px;display:flex;justify-content:flex-end;touch-action:none}
 .sheet .grab{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:40px;height:5px;border-radius:3px;background:var(--s3)}
 .sh-x{width:34px;height:34px;border-radius:50%;background:var(--s3);color:var(--mu);font-size:20px;line-height:1;display:grid;place-items:center}
-body.lock{overflow:hidden}
+body.lock{position:fixed;left:0;right:0;overflow:hidden;width:100%}
+.sheet-wrap{touch-action:none}.sheet{touch-action:pan-y}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;text-align:left}
+input::-webkit-date-and-time-value{text-align:left}
+.field{min-width:0}
 .sheet h2{font-size:21px}
 @keyframes up{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @keyframes fade{from{opacity:0}}

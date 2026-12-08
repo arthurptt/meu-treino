@@ -97,35 +97,60 @@
     const t = $('#toast'); t.innerHTML = msg; t.classList.add('on');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 4200);
   }
+  // trava a página de fundo (iOS ignora overflow:hidden no body)
+  let lockY = 0;
+  function lockBody() {
+    if (document.body.classList.contains('lock')) return;
+    lockY = window.scrollY || 0;
+    document.body.style.top = `-${lockY}px`;
+    document.body.classList.add('lock');
+  }
+  function unlockBody() {
+    if (!document.body.classList.contains('lock')) return;
+    document.body.classList.remove('lock');
+    document.body.style.top = '';
+    window.scrollTo(0, lockY);
+  }
   function openSheet(html) {
     const b = $('#sheetBody');
     b.innerHTML = '<div class="sh-top"><div class="grab"></div><button class="sh-x" aria-label="Fechar" onclick="App.closeSheet()">×</button></div>' + html;
-    b.style.transform = ''; $('#sheet').classList.add('open'); document.body.classList.add('lock'); b.scrollTop = 0;
+    b.style.transition = ''; b.style.transform = '';
+    $('#sheet').classList.add('open'); lockBody(); b.scrollTop = 0;
   }
-  function closeSheet() { $('#sheet').classList.remove('open'); document.body.classList.remove('lock'); }
-  (function dragToClose() {
+  function closeSheet() { $('#sheet').classList.remove('open'); unlockBody(); }
+  (function sheetGestures() {
+    const wrap = document.getElementById('sheet');
     const b = document.getElementById('sheetBody');
-    let y0 = null, x0 = 0, dy = 0, on = false;
+    let y0 = null, x0 = 0, dy = 0, drag = false, startTop = 0;
+    // nenhum toque dentro da janela rola a página de trás
+    wrap.addEventListener('touchmove', e => { if (!b.contains(e.target) && e.cancelable) e.preventDefault(); }, { passive: false });
     b.addEventListener('touchstart', e => {
-      const fromTop = e.target.closest('.sh-top');
-      if (!fromTop && (b.scrollTop > 0 || e.target.closest('input,textarea,select,.chips,.range'))) { y0 = null; return; }
-      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; on = false;
+      y0 = null; drag = false; dy = 0;
+      if (e.touches.length !== 1 || e.target.closest('input[type=range],textarea,select')) return;
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; startTop = b.scrollTop;
     }, { passive: true });
     b.addEventListener('touchmove', e => {
-      if (y0 === null) return;
+      const canScroll = b.scrollHeight > b.clientHeight + 1;
+      if (y0 === null) { if (!canScroll && e.cancelable) e.preventDefault(); return; }
       dy = e.touches[0].clientY - y0;
       const dx = Math.abs(e.touches[0].clientX - x0);
-      if (!on && (dy < 6 || dx > dy)) { if (dy < 0 || dx > dy) y0 = null; return; }
-      on = true; b.style.transition = 'none'; b.style.transform = `translateY(${dy}px)`;
+      if (!drag) {
+        if (dy > 0 && dy >= dx && startTop <= 0 && b.scrollTop <= 0) drag = true; // puxando para baixo no topo: arrasta a janela
+        else { if (!canScroll && e.cancelable) e.preventDefault(); if (dy < 0 || dx > dy) y0 = null; return; }
+      }
       if (e.cancelable) e.preventDefault();
+      b.style.transition = 'none';
+      b.style.transform = `translateY(${Math.max(0, dy)}px)`;
     }, { passive: false });
-    b.addEventListener('touchend', () => {
-      if (y0 === null || !on) { y0 = null; return; }
-      b.style.transition = 'transform .2s';
-      if (dy > 90) { b.style.transform = 'translateY(110%)'; setTimeout(() => { closeSheet(); b.style.transform = ''; b.style.transition = ''; }, 200); }
+    const end = () => {
+      if (!drag) { y0 = null; return; }
+      b.style.transition = 'transform .22s ease';
+      if (dy > 80) { b.style.transform = 'translateY(110%)'; setTimeout(() => { closeSheet(); b.style.transform = ''; b.style.transition = ''; }, 220); }
       else b.style.transform = '';
-      y0 = null; on = false;
-    });
+      y0 = null; drag = false;
+    };
+    b.addEventListener('touchend', end);
+    b.addEventListener('touchcancel', end);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
   })();
   let askYes = null;
@@ -302,7 +327,8 @@
     const dur = a ? a.duration : plan && plan.minutes ? plan.minutes : type === 'padel' ? 90 : 60;
     const rpe = a ? a.rpe : type === 'padel' ? 7 : 7;
     let html = `<h2>${a ? 'Editar' : 'Registrar'} ${type === 'other' ? 'atividade' : TYPE[type].l}</h2>${o.hint ? `<div class="alert i">${esc(o.hint)}</div>` : ''}
-      <div class="grid2"><div class="field"><label>Data</label><input type="date" name="date" value="${d}"></div><div class="field"><label>Horário</label><input type="time" name="time" value="${tm}"></div></div>`;
+      <div class="field"><label>Quando</label>${chipsHTML('dq', [[todayStr(), 'Hoje'], [E.addDays(todayStr(), -1), 'Ontem']], d, { on: 'dqPick' })}</div>
+      <div class="grid2"><div class="field"><label>Data</label><input type="date" name="date" value="${d}" max="${todayStr()}"></div><div class="field"><label>Horário</label><input type="time" name="time" value="${tm}"></div></div>`;
     if (type === 'other') html += `<div class="field"><label>Tipo</label>${chipsHTML('subtype', Object.entries(L.OTHER_TYPES).map(([k, v]) => [k, v.label]), a ? a.subtype : 'corrida')}</div>`;
     html += `<div class="field"><label>Duração (min)</label>${chipsHTML('durc', [[45, '45'], [60, '60'], [90, '90'], [120, '120']], dur, { on: 'durPick' })}<input type="number" name="duration" inputmode="numeric" value="${dur}" style="margin-top:8px"></div>`;
     if (type === 'padel') html += `<div class="field"><label>Intensidade</label>${chipsHTML('intensity', [['leve', 'Leve'], ['moderada', 'Moderada'], ['intensa', 'Intensa']], a ? a.intensity || 'moderada' : 'moderada', { on: 'intPick' })}</div>`;
@@ -318,6 +344,7 @@
       <button class="btn pri full" onclick="App.saveActivity('${type}','${o.editId || ''}','${o.planId || ''}')">Salvar</button>`;
     openSheet(html);
   }
+  function dqPick(v) { $('#sheetBody [name=date]').value = v; }
   function durPick(v) { $('#sheetBody [name=duration]').value = v; }
   function intPick(v) { const r = $('#sheetBody [name=rpe]'); r.value = { leve: 5, moderada: 7, intensa: 9 }[v]; r.nextElementSibling.textContent = r.value; }
 
@@ -868,7 +895,7 @@
         <li>Divisão escolhida pela recuperação média dos músculos principais (≥78% e mínimo ≥60% → completo; ≥60% → reduzido; abaixo → atividade leve), evitando pernas na véspera de HYROX.</li>
         <li>Cotovelo: ≥3/10 remove exercícios de alta exigência de preensão; ≥5 remove também os moderados; ≥7 ou piora em 3 registros seguidos → alerta para avaliação profissional. Exercícios marcados com dor nunca são recomendados.</li>
         <li>Meta semanal atingida → nada de sessões extras; sessões perdidas não são compensadas. Uma sessão de musculação por dia, sem somar com HYROX/padel.</li></ul></details></div>
-      <p class="mu xs" style="text-align:center">Treino IA · v1.2</p>`;
+      <p class="mu xs" style="text-align:center">Treino IA · v1.3</p>`;
   }
   function setP(k, v, num) { withRecalc(() => { S.profile[k] = num ? Number(v) : v; }, 'Perfil atualizado.'); }
   function stepP(k, d, min, max) { withRecalc(() => { S.profile[k] = Math.max(min, Math.min(max, (Number(S.profile[k]) || 0) + d)); }, 'Programação atualizada.'); }
@@ -956,7 +983,7 @@
   }
 
   window.App = {
-    tab, render, closeSheet, _yes, checkin, soreToggle, saveCheckin, quickAdd, logForm, durPick, intPick, saveActivity, muscleInfo, recoverySheet, logRecovery,
+    tab, render, closeSheet, _yes, checkin, soreToggle, saveCheckin, quickAdd, logForm, dqPick, durPick, intPick, saveActivity, muscleInfo, recoverySheet, logRecovery,
     chooseSplit, startSession, editGym, openSession, minimizeSession, sessField, setVal, toggleSet, addSet, removeEx, noteSheet, saveNote, flagPain,
     swapSheet, doSwap, addExerciseSheet, filterAdd, doAdd, discardSession, finishSession, saveSession, restAdd,
     tTab, previewWorkout, libGroup, libQ, exInfo, togglePainful, actDetail, deleteAct,
