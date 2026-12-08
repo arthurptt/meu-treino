@@ -868,7 +868,7 @@
         <li>Divisão escolhida pela recuperação média dos músculos principais (≥78% e mínimo ≥60% → completo; ≥60% → reduzido; abaixo → atividade leve), evitando pernas na véspera de HYROX.</li>
         <li>Cotovelo: ≥3/10 remove exercícios de alta exigência de preensão; ≥5 remove também os moderados; ≥7 ou piora em 3 registros seguidos → alerta para avaliação profissional. Exercícios marcados com dor nunca são recomendados.</li>
         <li>Meta semanal atingida → nada de sessões extras; sessões perdidas não são compensadas. Uma sessão de musculação por dia, sem somar com HYROX/padel.</li></ul></details></div>
-      <p class="mu xs" style="text-align:center">Treino IA · v1.1</p>`;
+      <p class="mu xs" style="text-align:center">Treino IA · v1.2</p>`;
   }
   function setP(k, v, num) { withRecalc(() => { S.profile[k] = num ? Number(v) : v; }, 'Perfil atualizado.'); }
   function stepP(k, d, min, max) { withRecalc(() => { S.profile[k] = Math.max(min, Math.min(max, (Number(S.profile[k]) || 0) + d)); }, 'Programação atualizada.'); }
@@ -947,7 +947,11 @@
     if (S.settings.checkinReminder && !S.checkins[t] && S.ui.prompted !== t && !(E.weekday(t) === 0 && (S.profile.restDays || []).includes(0))) {
       S.ui.prompted = t; save(); setTimeout(checkin, 500);
     }
-    if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.host)) navigator.serviceWorker.register('sw.js').catch(() => { });
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.host)) {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); }); }).catch(() => { });
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && !S.session) { reloaded = true; location.reload(); } });
+    }
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !sessionOpen) render(); });
   }
 
